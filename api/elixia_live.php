@@ -15,6 +15,12 @@ header('Cache-Control: no-store');
 
 try {
     AuthService::requireLogin();
+    // Single-device lookup used on store profile — allow Assets or Live tracking chip
+    if (!AuthService::canFeature('menu_tracking_view') && !AuthService::canFeature('menu_assets_view')) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'found' => false, 'error' => 'Access denied for Elixia live data.']);
+        exit;
+    }
 
     if (!AppConfig::ELIXIA_VTS_ENABLED) {
         http_response_code(503);

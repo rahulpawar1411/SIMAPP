@@ -2,7 +2,7 @@
 /**
  * Manage Users (Super Admin only).
  * - Create / update accounts
- * - Edit, On/Off, Delete require admin password confirmation
+ * - On/Off & Delete require admin password confirmation (edit does not)
  * - Success actions show a toast with Undo (short time window)
  */
 require_once __DIR__ . '/vendor/autoload.php';
@@ -11,10 +11,13 @@ use App\Services\AuthService;
 use App\Services\AppLogger;
 use App\Services\UndoService;
 use App\Models\User;
+use App\Models\RoleAccess;
 use App\Config\AppConfig;
 
-// Only Super Admin can open this page
-AuthService::requireRole(AppConfig::ROLE_SUPER_ADMIN);
+AuthService::requireLogin();
+if (!AuthService::canFeature('menu_users_view') && !AuthService::hasRole(AppConfig::ROLE_SUPER_ADMIN)) {
+    AuthService::requireFeature('menu_users_view');
+}
 User::ensureRoleColumn();
 $currentUser = AuthService::currentUser();
 $csrfToken = AuthService::generateCsrfToken();
@@ -43,14 +46,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'city' => $_POST['city'] ?? '',
                 'status' => 'active',
             ];
-            if ($createRole === AppConfig::ROLE_TECHNICIAN || $createRole === AppConfig::ROLE_VIEWER) {
-                $createPayload['permissions'] = [
-                    'view' => !empty($_POST['perm_view']),
-                    'create' => !empty($_POST['perm_create']),
-                    'update' => !empty($_POST['perm_update']),
-                    'delete' => !empty($_POST['perm_delete']),
-                ];
-            }
+            // Access comes from Access master by user type
+            $createPayload['permissions'] = RoleAccess::forRole($createRole);
             $result = User::create($createPayload);
 
             if ($result['success']) {
@@ -66,21 +63,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'update') {
             $userId = (int)($_POST['user_id'] ?? 0);
             $editUser = $userId > 0 ? User::findById($userId) : null;
-            $unlockKey = 'users_edit_unlock_' . $userId;
-            $unlockMeta = $_SESSION[$unlockKey] ?? null;
-            $unlockOk = is_array($unlockMeta)
-                && (int)($unlockMeta['admin_id'] ?? 0) === (int)$currentUser['id']
-                && ((int)($unlockMeta['at'] ?? 0) + 1800) >= time();
 
             if (!$editUser) {
                 $error = 'User not found.';
                 AppLogger::failed('users.update', $error, ['user_id' => $userId]);
-            } elseif (!$unlockOk) {
-                unset($_SESSION[$unlockKey]);
-                $error = 'Admin password required before editing this user.';
-                AppLogger::failed('users.update', $error, ['user_id' => $userId]);
-                header('Location: users.php?confirm=edit&id=' . $userId);
-                exit;
             } else {
                 $before = User::findRawById($userId);
                 $updateRole = (string)($_POST['role'] ?? $editUser['role']);
@@ -94,20 +80,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'city' => $_POST['city'] ?? '',
                     'status' => $_POST['status'] ?? $editUser['status'],
                 ];
-                if ($updateRole === AppConfig::ROLE_TECHNICIAN || $updateRole === AppConfig::ROLE_VIEWER) {
-                    $updatePayload['permissions'] = [
-                        'view' => !empty($_POST['perm_view']),
-                        'create' => !empty($_POST['perm_create']),
-                        'update' => !empty($_POST['perm_update']),
-                        'delete' => !empty($_POST['perm_delete']),
-                    ];
-                } else {
-                    $updatePayload['permissions'] = null;
-                }
+                // Access comes from Access master by user type (re-apply if role changed)
+                $updatePayload['permissions'] = RoleAccess::forRole($updateRole);
                 $result = User::update($userId, $updatePayload);
 
                 if ($result['success']) {
-                    unset($_SESSION[$unlockKey]);
                     AppLogger::audit('users.update', 'User updated', ['user_id' => $userId]);
                     $editUser = null;
                     $undo = '';
@@ -129,29 +106,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = $result['error'] ?? 'Failed to update user.';
                 AppLogger::failed('users.update', $error, ['user_id' => $userId]);
                 $editUser = User::findById($userId) ?: $editUser;
-            }
-        } elseif ($action === 'unlock_edit') {
-            $userId = (int)($_POST['user_id'] ?? 0);
-            $adminPassword = trim((string)($_POST['admin_password'] ?? ''));
-            $target = $userId > 0 ? User::findById($userId) : null;
-
-            if (!$target) {
-                $error = 'User not found.';
-                AppLogger::failed('users.unlock_edit', $error, ['user_id' => $userId]);
-            } elseif ($adminPassword === '') {
-                $error = 'Enter your admin password to open edit.';
-                AppLogger::failed('users.unlock_edit', $error, ['user_id' => $userId]);
-            } elseif (!AuthService::verifyCurrentUserPassword($adminPassword)) {
-                $error = 'Incorrect admin password. Edit was not opened.';
-                AppLogger::failed('users.unlock_edit', $error, ['user_id' => $userId]);
-            } else {
-                $_SESSION['users_edit_unlock_' . $userId] = [
-                    'at' => time(),
-                    'admin_id' => (int)$currentUser['id'],
-                ];
-                AppLogger::audit('users.unlock_edit', 'Edit unlocked', ['user_id' => $userId]);
-                header('Location: users.php?edit=' . $userId . '#user-form-card');
-                exit;
             }
         } elseif ($action === 'toggle_status') {
             $userId = (int)($_POST['user_id'] ?? 0);
@@ -218,7 +172,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'You cannot delete your own account.';
                     AppLogger::failed('users.delete', $error, ['user_id' => $userId]);
                 } elseif (User::delete($userId)) {
-                    unset($_SESSION['users_edit_unlock_' . $userId]);
                     AppLogger::audit('users.delete', 'User deleted', [
                         'user_id' => $userId,
                         'email' => $target['email'] ?? '',
@@ -250,29 +203,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-if (isset($_GET['lock_edit'])) {
-    $lockId = (int)$_GET['lock_edit'];
-    if ($lockId > 0) {
-        unset($_SESSION['users_edit_unlock_' . $lockId]);
-    }
-    header('Location: users.php');
-    exit;
-}
-
 // Success feedback for update/status/delete is shown via toast (?ok=&undo=)
 
 $confirmAction = null;
 $confirmUser = null;
 $confirmParam = strtolower(trim((string)($_GET['confirm'] ?? '')));
-if (in_array($confirmParam, ['edit', 'toggle', 'delete'], true)) {
+if (in_array($confirmParam, ['toggle', 'delete'], true)) {
     $confirmId = (int)($_GET['id'] ?? 0);
     $confirmUser = $confirmId > 0 ? User::findById($confirmId) : null;
     if (!$confirmUser) {
         $error = $error ?: 'User not found for confirmation.';
-    } elseif (
-        in_array($confirmParam, ['toggle', 'delete'], true)
-        && (int)$confirmUser['id'] === (int)$currentUser['id']
-    ) {
+    } elseif ((int)$confirmUser['id'] === (int)$currentUser['id']) {
         $error = $error ?: ($confirmParam === 'delete'
             ? 'You cannot delete your own account.'
             : 'You cannot deactivate your own account.');
@@ -284,7 +225,6 @@ if (in_array($confirmParam, ['edit', 'toggle', 'delete'], true)) {
 if ($error && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $failedAction = (string)($_POST['action'] ?? '');
     $failedMap = [
-        'unlock_edit' => 'edit',
         'toggle_status' => 'toggle',
         'delete' => 'delete',
     ];
@@ -293,10 +233,7 @@ if ($error && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $confirmUser = $confirmId > 0 ? User::findById($confirmId) : null;
         if ($confirmUser) {
             $mapped = $failedMap[$failedAction];
-            if (
-                in_array($mapped, ['toggle', 'delete'], true)
-                && (int)$confirmUser['id'] === (int)$currentUser['id']
-            ) {
+            if ((int)$confirmUser['id'] === (int)$currentUser['id']) {
                 $confirmUser = null;
             } else {
                 $confirmAction = $mapped;
@@ -305,7 +242,7 @@ if ($error && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Load user for edit (GET ?edit=id) — password unlock required
+// Load user for edit (GET ?edit=id) — no admin password required
 if (!$editUser && isset($_GET['edit'])) {
     $editId = (int)$_GET['edit'];
     if ($editId > 0) {
@@ -313,16 +250,6 @@ if (!$editUser && isset($_GET['edit'])) {
         if (!$candidate) {
             $error = $error ?: 'User not found for editing.';
         } else {
-            $unlockKey = 'users_edit_unlock_' . $editId;
-            $unlockMeta = $_SESSION[$unlockKey] ?? null;
-            $unlockOk = is_array($unlockMeta)
-                && (int)($unlockMeta['admin_id'] ?? 0) === (int)$currentUser['id']
-                && ((int)($unlockMeta['at'] ?? 0) + 1800) >= time();
-            if (!$unlockOk) {
-                unset($_SESSION[$unlockKey]);
-                header('Location: users.php?confirm=edit&id=' . $editId);
-                exit;
-            }
             $editUser = $candidate;
         }
     }
@@ -383,26 +310,6 @@ $formZone = $isEdit
 $formCity = $isEdit
     ? trim((string)($error && (($_POST['action'] ?? '') === 'update') ? ($_POST['city'] ?? ($editUser['city'] ?? '')) : ($editUser['city'] ?? '')))
     : trim((string)($keepCreate ? ($_POST['city'] ?? '') : ''));
-$formPerms = User::defaultPermissionsForRole($formRole);
-if ($isEdit) {
-    if ($error && (($_POST['action'] ?? '') === 'update')) {
-        $formPerms = User::normalizePermissions([
-            'view' => !empty($_POST['perm_view']),
-            'create' => !empty($_POST['perm_create']),
-            'update' => !empty($_POST['perm_update']),
-            'delete' => !empty($_POST['perm_delete']),
-        ], $formRole);
-    } else {
-        $formPerms = User::normalizePermissions($editUser['permissions'] ?? null, $formRole);
-    }
-} elseif ($keepCreate) {
-    $formPerms = User::normalizePermissions([
-        'view' => !empty($_POST['perm_view']),
-        'create' => !empty($_POST['perm_create']),
-        'update' => !empty($_POST['perm_update']),
-        'delete' => !empty($_POST['perm_delete']),
-    ], $formRole);
-}
 $zoneOptions = AppConfig::zones();
 /** @var array<string, list<string>> master cities by zone (+ store cities merged) */
 $citiesByZone = ['_all' => []];
@@ -478,15 +385,7 @@ $gateBtn = 'Confirm';
 $gateBtnClass = 'btn-primary';
 $gateDanger = false;
 if ($passwordGateView) {
-    if ($confirmAction === 'edit') {
-        $gatePageTitle = 'Edit User';
-        $gateHint = 'Edit requires your admin password.';
-        $gateLabel = 'Edit user';
-        $gateAction = 'unlock_edit';
-        $gateBtn = 'Open edit';
-        $gateBtnClass = 'btn-primary';
-        $gateDanger = false;
-    } elseif ($confirmAction === 'toggle') {
+    if ($confirmAction === 'toggle') {
         $willBeActive = (($confirmUser['status'] ?? '') !== 'active');
         $gatePageTitle = $willBeActive ? 'Turn User On' : 'Turn User Off';
         $gateHint = 'Status change requires your admin password.';
@@ -795,44 +694,10 @@ require_once __DIR__ . '/includes/header.php';
                 </div>
             </div>
 
-            <!-- Master access checkboxes (Technician / Viewer) -->
-            <div class="form-subsection users-perm-master" id="user-perm-master"
-                 style="<?= in_array($formRole, [AppConfig::ROLE_TECHNICIAN, AppConfig::ROLE_VIEWER], true) ? '' : 'display:none;' ?>">
-                <div class="users-perm-head">
-                    <strong>Access master</strong>
-                    <span>Tick what this user can do (View · Create · Update · Delete)</span>
-                </div>
-                <div class="users-perm-grid" role="group" aria-label="Technician access">
-                    <label class="users-perm-item">
-                        <input type="checkbox" name="perm_view" value="1" id="perm_view" <?= !empty($formPerms['view']) ? 'checked' : '' ?>>
-                        <span>
-                            <strong>View</strong>
-                            <small>Assets, profiles, QR print, tracking</small>
-                        </span>
-                    </label>
-                    <label class="users-perm-item">
-                        <input type="checkbox" name="perm_create" value="1" id="perm_create" <?= !empty($formPerms['create']) ? 'checked' : '' ?>>
-                        <span>
-                            <strong>Create</strong>
-                            <small>Scan QR → register new freezer / blank QR</small>
-                        </span>
-                    </label>
-                    <label class="users-perm-item">
-                        <input type="checkbox" name="perm_update" value="1" id="perm_update" <?= !empty($formPerms['update']) ? 'checked' : '' ?>>
-                        <span>
-                            <strong>Update</strong>
-                            <small>Edit profile (after approval) + Do AMC</small>
-                        </span>
-                    </label>
-                    <label class="users-perm-item">
-                        <input type="checkbox" name="perm_delete" value="1" id="perm_delete" <?= !empty($formPerms['delete']) ? 'checked' : '' ?>>
-                        <span>
-                            <strong>Delete</strong>
-                            <small>Delete freezer profile (password still required)</small>
-                        </span>
-                    </label>
-                </div>
-            </div>
+            <p style="margin:0.5rem 0 0;font-size:0.85rem;color:#64748b;">
+                Access for this user type is set in
+                <a href="access_master.php?role=<?= htmlspecialchars($formRole) ?>">Access master</a>.
+            </p>
 
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 0.25rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
                 <div style="font-size: 0.85rem; color: #64748b;">
@@ -841,7 +706,7 @@ require_once __DIR__ . '/includes/header.php';
                 </div>
                 <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
                     <?php if ($isEdit): ?>
-                        <a href="users.php?lock_edit=<?= (int)$editUser['id'] ?>" class="btn btn-outline">Cancel Edit</a>
+                        <a href="users.php" class="btn btn-outline">Cancel Edit</a>
                         <button type="submit" class="btn btn-warning" id="user-submit-btn">
                             Update User Account
                         </button>
@@ -858,115 +723,103 @@ require_once __DIR__ . '/includes/header.php';
 </form>
 </div><!-- /users-page -->
 
-<!-- Users directory — Excel / logs-style table -->
-<div class="card users-directory logs-entries-card" id="users-directory">
-    <div class="card-header users-directory-head logs-toolbar-compact">
-        <div class="card-title">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                <circle cx="9" cy="7" r="4"/>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-            </svg>
-            <span>All Users (<?= number_format($usersTotal) ?>)</span>
-            <span class="badge badge-neutral" style="margin-left:0.5rem;"><?= (int)$usersFrom ?>–<?= (int)$usersTo ?> of <?= number_format($usersTotal) ?></span>
-        </div>
-    </div>
-
-    <div class="card-body logs-entries-body">
-        <?php if (empty($users)): ?>
-            <p class="users-empty">No users found.</p>
-        <?php else: ?>
-            <div class="logs-table-wrap">
-                <table class="logs-excel users-excel">
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Name</th>
-                            <th>Email</th>
-                            <th>Phone</th>
-                            <th>Type</th>
-                            <th>Area</th>
-                            <th>Access</th>
-                            <th>Status</th>
-                            <th>Last login</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($users as $u): ?>
-                            <?php
-                            $uZone = trim((string)($u['zone'] ?? ''));
-                            $uCity = trim((string)($u['city'] ?? ''));
-                            $uArea = $uZone === '' && $uCity === ''
-                                ? 'All areas'
-                                : trim(($uZone !== '' ? $uZone : 'Any zone') . ($uCity !== '' ? ' · ' . $uCity : ''));
-                            $uRole = str_replace('_', ' ', (string)($u['role'] ?? ''));
-                            $uRoleRaw = (string)($u['role'] ?? '');
-                            $uPerms = User::normalizePermissions($u['permissions'] ?? null, $uRoleRaw !== '' ? $uRoleRaw : AppConfig::ROLE_TECHNICIAN);
-                            $uAccess = ($uRoleRaw === AppConfig::ROLE_SUPER_ADMIN)
-                                ? 'Full'
-                                : User::permissionsLabel($uPerms);
-                            $lastLogin = trim((string)($u['last_login'] ?? ''));
-                            $isYou = (int)$u['id'] === (int)$currentUser['id'];
-                            ?>
-                            <tr>
-                                <td title="<?= (int)$u['id'] ?>"><?= (int)$u['id'] ?></td>
-                                <td title="<?= htmlspecialchars($u['name']) ?>">
-                                    <?= htmlspecialchars($u['name']) ?>
-                                    <?php if ($isYou): ?><span class="users-excel-you">You</span><?php endif; ?>
-                                </td>
-                                <td title="<?= htmlspecialchars($u['email']) ?>"><?= htmlspecialchars($u['email']) ?></td>
-                                <td title="<?= htmlspecialchars((string)($u['phone'] ?? '')) ?>"><?= htmlspecialchars((string)($u['phone'] ?? '—')) ?></td>
-                                <td class="logs-col-level" title="<?= htmlspecialchars($uRole) ?>">
-                                    <span class="badge badge-sm badge-primary" style="text-transform:capitalize;"><?= htmlspecialchars($uRole) ?></span>
-                                </td>
-                                <td title="<?= htmlspecialchars($uArea) ?>"><?= htmlspecialchars($uArea) ?></td>
-                                <td title="<?= htmlspecialchars($uAccess) ?>"><?= htmlspecialchars($uAccess) ?></td>
-                                <td class="logs-col-level">
-                                    <?php if ($u['status'] === 'active'): ?>
-                                        <span class="badge badge-sm badge-success">Active</span>
-                                    <?php else: ?>
-                                        <span class="badge badge-sm badge-danger">Inactive</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td title="<?= htmlspecialchars($lastLogin !== '' ? $lastLogin : 'Never') ?>">
-                                    <?= htmlspecialchars($lastLogin !== '' ? $lastLogin : '—') ?>
-                                </td>
-                                <td class="users-excel-actions">
-                                    <a href="users.php?confirm=edit&amp;id=<?= (int)$u['id'] ?>"
-                                       class="btn btn-sm btn-secondary"
-                                       title="Edit user (password required)">Edit</a>
-                                    <?php if (!$isYou): ?>
-                                        <a href="users.php?confirm=toggle&amp;id=<?= (int)$u['id'] ?>"
-                                           class="btn btn-sm btn-outline"
-                                           title="<?= $u['status'] === 'active' ? 'Turn Off (password required)' : 'Turn On (password required)' ?>">
-                                            <?= $u['status'] === 'active' ? 'Off' : 'On' ?>
-                                        </a>
-                                        <a href="users.php?confirm=delete&amp;id=<?= (int)$u['id'] ?>"
-                                           class="btn btn-sm btn-danger"
-                                           title="Delete user (password required)">Del</a>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
+<!-- All Users — clean data table -->
+<section class="card users-directory" id="users-directory">
+    <header class="card-header users-directory-head">
+        <h2 class="card-title">All Users (<?= number_format($usersTotal) ?>)</h2>
+        <?php if ($usersTotal > 0): ?>
+            <span class="users-directory-meta"><?= (int)$usersFrom ?>–<?= (int)$usersTo ?> of <?= number_format($usersTotal) ?></span>
         <?php endif; ?>
-    </div>
+    </header>
+
+    <?php if (empty($users)): ?>
+        <p class="users-empty">No users found.</p>
+    <?php else: ?>
+        <div class="table-responsive users-table-wrap">
+            <table class="data-table users-table">
+                <thead>
+                    <tr>
+                        <th scope="col">ID</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">Phone</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Area</th>
+                        <th scope="col">Access</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Last login</th>
+                        <th scope="col">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($users as $u): ?>
+                        <?php
+                        $uZone = trim((string)($u['zone'] ?? ''));
+                        $uCity = trim((string)($u['city'] ?? ''));
+                        $uArea = $uZone === '' && $uCity === ''
+                            ? 'All areas'
+                            : trim(($uZone !== '' ? $uZone : 'Any zone') . ($uCity !== '' ? ' · ' . $uCity : ''));
+                        $uRoleRaw = (string)($u['role'] ?? '');
+                        $uRole = ucwords(str_replace('_', ' ', $uRoleRaw));
+                        $uPerms = RoleAccess::forUser($u);
+                        $uAccess = User::permissionsLabel($uPerms);
+                        if (RoleAccess::userHasOverride($u)) {
+                            $uAccess .= ' · Extra';
+                        }
+                        $lastLoginRaw = trim((string)($u['last_login'] ?? ''));
+                        $lastLogin = ($lastLoginRaw !== '' && strtotime($lastLoginRaw))
+                            ? date('d M Y, H:i', strtotime($lastLoginRaw))
+                            : ($lastLoginRaw !== '' ? $lastLoginRaw : '—');
+                        $isYou = (int)$u['id'] === (int)$currentUser['id'];
+                        $isActive = ($u['status'] ?? '') === 'active';
+                        ?>
+                        <tr>
+                            <td><?= (int)$u['id'] ?></td>
+                            <td>
+                                <strong class="users-table-name"><?= htmlspecialchars($u['name']) ?></strong>
+                                <?php if ($isYou): ?><span class="users-you">You</span><?php endif; ?>
+                            </td>
+                            <td><?= htmlspecialchars($u['email']) ?></td>
+                            <td><?= htmlspecialchars((string)(($u['phone'] ?? '') !== '' ? $u['phone'] : '—')) ?></td>
+                            <td><span class="badge badge-primary"><?= htmlspecialchars($uRole) ?></span></td>
+                            <td><?= htmlspecialchars($uArea) ?></td>
+                            <td><?= htmlspecialchars($uAccess) ?></td>
+                            <td>
+                                <?php if ($isActive): ?>
+                                    <span class="badge badge-success">Active</span>
+                                <?php else: ?>
+                                    <span class="badge badge-danger">Inactive</span>
+                                <?php endif; ?>
+                            </td>
+                            <td><?= htmlspecialchars($lastLogin) ?></td>
+                            <td class="users-table-actions">
+                                <a href="users.php?edit=<?= (int)$u['id'] ?>#user-form-card" class="btn btn-sm btn-outline">Edit</a>
+                                <?php if (!$isYou): ?>
+                                    <a href="users.php?confirm=toggle&amp;id=<?= (int)$u['id'] ?>" class="btn btn-sm btn-secondary">
+                                        <?= $isActive ? 'Off' : 'On' ?>
+                                    </a>
+                                    <a href="users.php?confirm=delete&amp;id=<?= (int)$u['id'] ?>" class="btn btn-sm btn-danger">Delete</a>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
 
     <?php if ($usersTotal > 0): ?>
-    <div class="card-footer profiles-pagination" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
-        <div style="font-size:0.85rem; color:#64748b;">
-            Showing <strong><?= (int)$usersFrom ?>–<?= (int)$usersTo ?></strong> of <strong><?= number_format($usersTotal) ?></strong>
+    <footer class="card-footer users-pagination">
+        <p class="users-pagination-info">
+            Showing <strong><?= (int)$usersFrom ?>–<?= (int)$usersTo ?></strong>
+            of <strong><?= number_format($usersTotal) ?></strong>
             · <?= (int)$usersLimit ?> per page
             <?php if ($usersPages > 1): ?>
-                · Page <strong><?= (int)$usersPage ?></strong> of <strong><?= (int)$usersPages ?></strong>
+                · Page <strong><?= (int)$usersPage ?></strong> / <strong><?= (int)$usersPages ?></strong>
             <?php endif; ?>
-        </div>
+        </p>
         <?php if ($usersPages > 1): ?>
-        <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+        <div class="users-pagination-nav">
             <?php
             $uPrev = max(1, $usersPage - 1);
             $uNext = min($usersPages, $usersPage + 1);
@@ -974,87 +827,32 @@ require_once __DIR__ . '/includes/header.php';
             $uEnd = min($usersPages, $usersPage + 2);
             ?>
             <?php if ($usersPage > 1): ?>
-                <a class="btn btn-sm btn-secondary" href="users.php?upage=<?= $uPrev ?>#users-directory">Prev</a>
+                <a class="btn btn-sm btn-outline" href="users.php?upage=<?= $uPrev ?>#users-directory">Prev</a>
             <?php else: ?>
-                <button type="button" class="btn btn-sm btn-secondary" disabled>Prev</button>
+                <button type="button" class="btn btn-sm btn-outline" disabled>Prev</button>
             <?php endif; ?>
             <?php if ($uStart > 1): ?>
-                <a class="btn btn-sm btn-secondary" href="users.php?upage=1#users-directory">1</a>
-                <?php if ($uStart > 2): ?><span style="color:#94a3b8;">…</span><?php endif; ?>
+                <a class="btn btn-sm btn-outline" href="users.php?upage=1#users-directory">1</a>
+                <?php if ($uStart > 2): ?><span class="users-pagination-ellipsis">…</span><?php endif; ?>
             <?php endif; ?>
             <?php for ($p = $uStart; $p <= $uEnd; $p++): ?>
-                <a class="btn btn-sm <?= $p === $usersPage ? 'btn-primary' : 'btn-secondary' ?>"
+                <a class="btn btn-sm <?= $p === $usersPage ? 'btn-primary' : 'btn-outline' ?>"
                    href="users.php?upage=<?= $p ?>#users-directory"><?= $p ?></a>
             <?php endfor; ?>
             <?php if ($uEnd < $usersPages): ?>
-                <?php if ($uEnd < $usersPages - 1): ?><span style="color:#94a3b8;">…</span><?php endif; ?>
-                <a class="btn btn-sm btn-secondary" href="users.php?upage=<?= (int)$usersPages ?>#users-directory"><?= (int)$usersPages ?></a>
+                <?php if ($uEnd < $usersPages - 1): ?><span class="users-pagination-ellipsis">…</span><?php endif; ?>
+                <a class="btn btn-sm btn-outline" href="users.php?upage=<?= (int)$usersPages ?>#users-directory"><?= (int)$usersPages ?></a>
             <?php endif; ?>
             <?php if ($usersPage < $usersPages): ?>
-                <a class="btn btn-sm btn-secondary" href="users.php?upage=<?= $uNext ?>#users-directory">Next</a>
+                <a class="btn btn-sm btn-outline" href="users.php?upage=<?= $uNext ?>#users-directory">Next</a>
             <?php else: ?>
-                <button type="button" class="btn btn-sm btn-secondary" disabled>Next</button>
+                <button type="button" class="btn btn-sm btn-outline" disabled>Next</button>
             <?php endif; ?>
         </div>
         <?php endif; ?>
-    </div>
+    </footer>
     <?php endif; ?>
-</div>
-
-<!-- Role access guide -->
-<div class="card" style="margin-top: 1.5rem;">
-    <div class="card-header">
-        <div class="card-title">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="12" y1="16" x2="12" y2="12"/>
-                <line x1="12" y1="8" x2="12.01" y2="8"/>
-            </svg>
-            <span>Role access details</span>
-        </div>
-    </div>
-    <div class="card-body">
-        <p style="color:#64748b; font-size:0.875rem; margin-bottom:1rem;">
-            Assign the right role when creating a user. Access is enforced on every page.
-        </p>
-        <div class="role-access-grid">
-            <div class="role-access-card">
-                <div class="role-access-title">
-                    <span class="badge badge-primary">Super Admin</span>
-                </div>
-                <ul class="role-access-list">
-                    <li>Full system access</li>
-                    <li>Add / edit / delete profiles</li>
-                    <li>QR scan, blank tags</li>
-                    <li>Manage Users + Import / Export</li>
-                </ul>
-            </div>
-            <div class="role-access-card">
-                <div class="role-access-title">
-                    <span class="badge badge-success">Technician</span>
-                </div>
-                <ul class="role-access-list">
-                    <li>Use <strong>Access master</strong> checkboxes: View / Create / Update / Delete</li>
-                    <li>Default: View + Create + Update (Delete off)</li>
-                    <li>Zone/City limits which freezers they can open</li>
-                    <li>No Users / Approvals / Reports / Logs</li>
-                </ul>
-            </div>
-            <div class="role-access-card">
-                <div class="role-access-title">
-                    <span class="badge badge-neutral">Viewer</span>
-                </div>
-                <ul class="role-access-list">
-                    <li>Dashboard &amp; profiles view — All areas</li>
-                    <li>QR print / view only</li>
-                    <li>No zone lock (same as Admin view)</li>
-                    <li>No add / edit</li>
-                    <li>No user management</li>
-                </ul>
-            </div>
-        </div>
-    </div>
-</div>
+</section>
 
 <script>
 (function () {
@@ -1068,11 +866,6 @@ require_once __DIR__ . '/includes/header.php';
     var cityDatalist = document.getElementById('user-city-datalist');
     var zoneGroup = document.getElementById('user-zone-group');
     var cityGroup = document.getElementById('user-city-group');
-    var permMaster = document.getElementById('user-perm-master');
-    var permView = document.getElementById('perm_view');
-    var permCreate = document.getElementById('perm_create');
-    var permUpdate = document.getElementById('perm_update');
-    var permDelete = document.getElementById('perm_delete');
     var summary = document.getElementById('user-form-summary');
     var form = document.getElementById('user-create-form');
     var citiesByZone = {};
@@ -1082,10 +875,6 @@ require_once __DIR__ . '/includes/header.php';
     } catch (e) {
         citiesByZone = {};
     }
-    var defaultPerms = {
-        technician: { view: true, create: true, update: true, delete: false },
-        viewer: { view: true, create: false, update: false, delete: false }
-    };
 
     function setFieldError(el, on) {
         if (!el) return;
@@ -1098,21 +887,6 @@ require_once __DIR__ . '/includes/header.php';
     function syncAreaVisibility() {
         if (zoneGroup) zoneGroup.style.display = '';
         if (cityGroup) cityGroup.style.display = '';
-    }
-
-    function applyDefaultPerms(role) {
-        var d = defaultPerms[role] || defaultPerms.technician;
-        if (permView) permView.checked = !!d.view;
-        if (permCreate) permCreate.checked = !!d.create;
-        if (permUpdate) permUpdate.checked = !!d.update;
-        if (permDelete) permDelete.checked = !!d.delete;
-    }
-
-    function syncPermMaster(applyDefaults) {
-        var role = roleSelect ? roleSelect.value : '';
-        var show = (role === 'technician' || role === 'viewer');
-        if (permMaster) permMaster.style.display = show ? '' : 'none';
-        if (show && applyDefaults) applyDefaultPerms(role);
     }
 
     /** Refresh datalist options for selected zone (type-to-search) */
@@ -1215,7 +989,6 @@ require_once __DIR__ . '/includes/header.php';
     if (roleSelect) {
         roleSelect.addEventListener('change', function () {
             syncAreaVisibility();
-            syncPermMaster(true);
             syncSummary();
         });
     }
@@ -1254,7 +1027,6 @@ require_once __DIR__ . '/includes/header.php';
     }
 
     syncAreaVisibility();
-    syncPermMaster(false);
     refillCities(true);
     syncSummary();
 })();

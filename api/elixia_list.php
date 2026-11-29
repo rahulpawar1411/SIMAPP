@@ -15,6 +15,11 @@ header('Cache-Control: no-store');
 
 try {
     AuthService::requireLogin();
+    if (!AuthService::canFeature('menu_tracking_view')) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'Live tracking access is required.', 'devices' => []]);
+        exit;
+    }
 
     if (!AppConfig::ELIXIA_VTS_ENABLED) {
         http_response_code(503);

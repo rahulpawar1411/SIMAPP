@@ -688,7 +688,7 @@ require_once __DIR__ . '/includes/header.php';
 })();
 </script>
 
-<?php if (AppConfig::ELIXIA_VTS_ENABLED && !empty($freezers)): ?>
+<?php if (AppConfig::ELIXIA_VTS_ENABLED && !empty($freezers) && AuthService::canFeature('menu_tracking_view')): ?>
 <script>
 (function () {
     function normalizeId(id) {
@@ -750,79 +750,110 @@ require_once __DIR__ . '/includes/header.php';
     var agoPills = document.querySelectorAll('.elixia-active-since-ago[data-unique-id]');
     if (!cells.length && !agoPills.length) return;
 
-    fetch('api/elixia_list.php?status=all', {
-        headers: { Accept: 'application/json' },
-        credentials: 'same-origin'
-    })
-        .then(function (res) { return res.json(); })
-        .then(function (data) {
-            var map = {};
-            if (data && data.ok && Array.isArray(data.devices)) {
-                data.devices.forEach(function (d) {
-                    var key = normalizeId(d.vehicleno || '');
-                    if (key) map[key] = d;
-                });
-            }
+    var started = false;
+    function applyData(data) {
+        var map = {};
+        if (data && data.ok && Array.isArray(data.devices)) {
+            data.devices.forEach(function (d) {
+                var key = normalizeId(d.vehicleno || '');
+                if (key) map[key] = d;
+            });
+        }
 
-            function fill(el, isMobileMeta) {
-                var key = normalizeId(el.getAttribute('data-unique-id') || '');
-                var d = map[key];
-                if (!d) {
-                    el.innerHTML = isMobileMeta
-                        ? 'No API match'
-                        : '<span style="font-size:0.8rem;color:#94a3b8;">No API match</span>';
-                    return { ago: 'No API', ok: false };
-                }
-                var raw = (d.lastupdated || d.timestamp || d.systemtime || '').toString().trim();
-                var dt = parseApiTime(raw);
-                var main = fmtDate(dt, raw || '—');
-                var ago = agoText(dt);
-                var idle = idleLabel(d.idleSince);
-                if (isMobileMeta) {
-                    el.textContent = raw ? ('Active since ' + main) : 'No last update';
-                } else {
-                    var html = '<div style="font-size:0.78rem;font-weight:700;color:#0f172a;white-space:nowrap;" title="'
-                        + esc(raw) + '">' + esc(main) + '</div>';
-                    if (ago) {
-                        html += '<div style="font-size:0.68rem;color:#64748b;margin-top:0.1rem;">' + esc(ago) + '</div>';
-                    }
-                    if (idle) {
-                        html += '<div style="font-size:0.68rem;color:#0284c7;margin-top:0.05rem;">Idle ' + esc(idle) + '</div>';
-                    }
-                    el.innerHTML = html;
-                }
-                return { ago: ago || (raw ? 'Updated' : '—'), ok: !!raw, active: !!d.active };
+        function fill(el, isMobileMeta) {
+            var key = normalizeId(el.getAttribute('data-unique-id') || '');
+            var d = map[key];
+            if (!d) {
+                el.innerHTML = isMobileMeta
+                    ? 'No API match'
+                    : '<span style="font-size:0.8rem;color:#94a3b8;">No API match</span>';
+                return;
             }
-
-            cells.forEach(function (el) {
-                fill(el, !!el.closest('.mapp-asset-meta'));
-            });
-            agoPills.forEach(function (el) {
-                var key = normalizeId(el.getAttribute('data-unique-id') || '');
-                var d = map[key];
-                el.classList.remove('mapp-pill-pending', 'mapp-pill-success');
-                if (!d) {
-                    el.classList.add('mapp-pill-pending');
-                    el.textContent = 'No API';
-                    return;
+            var raw = (d.lastupdated || d.timestamp || d.systemtime || '').toString().trim();
+            var dt = parseApiTime(raw);
+            var main = fmtDate(dt, raw || '—');
+            var ago = agoText(dt);
+            var idle = idleLabel(d.idleSince);
+            if (isMobileMeta) {
+                el.textContent = raw ? ('Active since ' + main) : 'No last update';
+            } else {
+                var html = '<div style="font-size:0.78rem;font-weight:700;color:#0f172a;white-space:nowrap;" title="'
+                    + esc(raw) + '">' + esc(main) + '</div>';
+                if (ago) {
+                    html += '<div style="font-size:0.68rem;color:#64748b;margin-top:0.1rem;">' + esc(ago) + '</div>';
                 }
-                var raw = (d.lastupdated || d.timestamp || '').toString().trim();
-                var dt = parseApiTime(raw);
-                var ago = agoText(dt);
-                el.classList.add(d.active ? 'mapp-pill-success' : 'mapp-pill-pending');
-                el.textContent = ago || (d.active ? 'Active' : 'Inactive');
-            });
-        })
-        .catch(function () {
-            cells.forEach(function (el) {
-                el.innerHTML = '<span style="font-size:0.8rem;color:#94a3b8;">API error</span>';
-            });
-            agoPills.forEach(function (el) {
-                el.classList.remove('mapp-pill-success');
-                el.classList.add('mapp-pill-pending');
-                el.textContent = 'API error';
-            });
+                if (idle) {
+                    html += '<div style="font-size:0.68rem;color:#0284c7;margin-top:0.05rem;">Idle ' + esc(idle) + '</div>';
+                }
+                el.innerHTML = html;
+            }
+        }
+
+        cells.forEach(function (el) {
+            fill(el, !!el.closest('.mapp-asset-meta'));
         });
+        agoPills.forEach(function (el) {
+            var key = normalizeId(el.getAttribute('data-unique-id') || '');
+            var d = map[key];
+            el.classList.remove('mapp-pill-pending', 'mapp-pill-success');
+            if (!d) {
+                el.classList.add('mapp-pill-pending');
+                el.textContent = 'No API';
+                return;
+            }
+            var raw = (d.lastupdated || d.timestamp || '').toString().trim();
+            var dt = parseApiTime(raw);
+            var ago = agoText(dt);
+            el.classList.add(d.active ? 'mapp-pill-success' : 'mapp-pill-pending');
+            el.textContent = ago || (d.active ? 'Active' : 'Inactive');
+        });
+    }
+
+    function loadElixiaStatus() {
+        if (started) return;
+        started = true;
+        fetch('api/elixia_list.php?status=all', {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin'
+        })
+            .then(function (res) { return res.json(); })
+            .then(applyData)
+            .catch(function () {
+                cells.forEach(function (el) {
+                    el.innerHTML = '<span style="font-size:0.8rem;color:#94a3b8;">API error</span>';
+                });
+                agoPills.forEach(function (el) {
+                    el.classList.remove('mapp-pill-success');
+                    el.classList.add('mapp-pill-pending');
+                    el.textContent = 'API error';
+                });
+            });
+    }
+
+    // Lazy: wait until Active-since column is near viewport, then idle before API call
+    function scheduleLoad() {
+        var kick = function () {
+            if (window.requestIdleCallback) {
+                window.requestIdleCallback(function () { loadElixiaStatus(); }, { timeout: 2500 });
+            } else {
+                setTimeout(loadElixiaStatus, 400);
+            }
+        };
+        var anchor = cells[0] || agoPills[0];
+        if (anchor && 'IntersectionObserver' in window) {
+            var io = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    if (!entry.isIntersecting) return;
+                    io.disconnect();
+                    kick();
+                });
+            }, { rootMargin: '200px 0px' });
+            io.observe(anchor);
+        } else {
+            kick();
+        }
+    }
+    scheduleLoad();
 })();
 </script>
 <?php endif; ?>

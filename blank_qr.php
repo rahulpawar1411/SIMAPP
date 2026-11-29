@@ -1,18 +1,30 @@
 <?php
 /**
- * Blank QR / Tag inventory.
- * Create unused tags by zone, filter them, and print logo + QR only.
- * Technicians with an assigned zone can only create/list/print tags for that zone.
+ * Blank QR / Tag inventory (zone-wise RO-{ZONE}-###### tags).
+ *
+ * Create unused tags by zone, filter, print logo + QR only.
+ * Technicians with areaScope.zone are locked to that zone.
+ *
+ * Related:
+ * @see app/Models/AssetTag.php   generateTagCode / createBatch / getStats
+ * @see blank_qr_print.php        A4 sticker print
+ * @see field_home.php            Unused QR KPI (AssetTag::getStats)
+ * @see tasks.php                 Field targets (separate from QR inventory)
  */
 require_once __DIR__ . '/vendor/autoload.php';
 
 use App\Services\AuthService;
 use App\Models\AssetTag;
 
+AuthService::requireLogin();
 AuthService::requireRole(['super_admin', 'technician']);
-AuthService::requirePermission('create');
+if (!AuthService::canFeature('menu_qr_view') && !AuthService::canFeature('menu_qr_create')) {
+    AuthService::requireFeature('menu_qr_view');
+}
 $currentUser = AuthService::currentUser();
 $areaScope = AuthService::areaScope();
+$canCreateQr = AuthService::canFeature('menu_qr_create')
+    || AuthService::hasRole(\App\Config\AppConfig::ROLE_SUPER_ADMIN);
 
 // When true, zone dropdown is locked to the technician's assigned zone
 $lockZone = ($areaScope['zone'] ?? '') !== '';
@@ -23,27 +35,41 @@ $success = null;
 $csrfToken = AuthService::generateCsrfToken();
 $createdIds = [];
 
-AssetTag::ensureTable();
+try {
+    AssetTag::ensureTable();
+} catch (Throwable $e) {
+    \App\Services\AppLogger::exception($e, 'blank_qr.ensure_table');
+    $error = \App\Services\AppLogger::friendlyMessage($e, 'Could not open QR inventory. Please try again.');
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!AuthService::validateCsrfToken($_POST['csrf_token'] ?? '')) {
+    if (!$canCreateQr) {
+        $error = 'You do not have permission to generate blank QR tags.';
+    } elseif (!AuthService::validateCsrfToken($_POST['csrf_token'] ?? '')) {
         $error = 'Invalid security token. Please try again.';
     } else {
         try {
             $count = (int)($_POST['count'] ?? 10);
+            if ($count < 1 || $count > 200) {
+                throw new \Exception('Generate between 1 and 200 blank QR tags at a time.');
+            }
             $zone = strtoupper(trim((string)($_POST['batch_zone'] ?? '')));
             if ($lockZone) {
                 $zone = strtoupper((string)$areaScope['zone']);
             }
             if ($zone === '' || !isset($zoneOptions[$zone])) {
-                throw new Exception('Select a valid zone (South / North / West / East).');
+                throw new \Exception('Select a valid zone (South / North / West / East).');
             }
             // Batch = Zone-auto date time  e.g. SOUTH-20261102-132845
             $batch = $zone . '-' . date('Ymd-His');
             $created = AssetTag::createBatch($count, (int)$currentUser['id'], $batch, $zone);
+            if ($created === []) {
+                throw new \Exception('No QR tags were created. Please try again.');
+            }
             $createdIds = array_map(static fn($r) => (int)$r['id'], $created);
             $sample = $created[0]['tag_code'] ?? ('RO-' . $zoneOptions[$zone] . '-XXXXXX');
-            $success = count($created) . ' blank QR tag(s) generated (e.g. ' . $sample . '). Batch: ' . $batch . '. Print Logo + QR only — no freezer details yet.';
+            $success = count($created) . ' blank QR tag(s) generated for ' . ucfirst(strtolower($zone))
+                . ' (e.g. ' . $sample . '). Batch: ' . $batch . '. Print Logo + QR only — no freezer details yet.';
         } catch (Throwable $e) {
             \App\Services\AppLogger::exception($e, 'blank_qr.create');
             $error = \App\Services\AppLogger::friendlyMessage(
@@ -81,21 +107,36 @@ if ($zoneFilter !== '' && !isset($zoneOptions[$zoneFilter])) {
 $perPage = 15;
 $page = max(1, (int)($_GET['page'] ?? 1));
 $listStatus = $statusFilter === 'all' ? '' : $statusFilter;
-$stats = AssetTag::getStats($zoneFilter);
-$statsAll = $zoneFilter === '' ? $stats : AssetTag::getStats('');
-// Counts must match list + pagination (same rules as stats cards)
-$countUnused = (int)$stats['unused'];
-$countAssigned = (int)$stats['assigned'];
-$countAll = (int)$stats['total'];
-$totalTags = $statusFilter === 'unused'
-    ? $countUnused
-    : ($statusFilter === 'assigned' ? $countAssigned : $countAll);
-$totalPages = max(1, (int)ceil($totalTags / max(1, $perPage)));
-if ($page > $totalPages) {
-    $page = $totalPages;
+$stats = ['unused' => 0, 'assigned' => 0, 'total' => 0];
+$statsAll = $stats;
+$countUnused = 0;
+$countAssigned = 0;
+$countAll = 0;
+$totalTags = 0;
+$totalPages = 1;
+$offset = 0;
+$tags = [];
+try {
+    $stats = AssetTag::getStats($zoneFilter);
+    $statsAll = $zoneFilter === '' ? $stats : AssetTag::getStats('');
+    $countUnused = (int)$stats['unused'];
+    $countAssigned = (int)$stats['assigned'];
+    $countAll = (int)$stats['total'];
+    $totalTags = $statusFilter === 'unused'
+        ? $countUnused
+        : ($statusFilter === 'assigned' ? $countAssigned : $countAll);
+    $totalPages = max(1, (int)ceil($totalTags / max(1, $perPage)));
+    if ($page > $totalPages) {
+        $page = $totalPages;
+    }
+    $offset = ($page - 1) * $perPage;
+    $tags = $totalTags > 0 ? AssetTag::listTags($listStatus, $perPage, $offset, $zoneFilter) : [];
+} catch (Throwable $e) {
+    \App\Services\AppLogger::exception($e, 'blank_qr.list');
+    if ($error === null) {
+        $error = \App\Services\AppLogger::friendlyMessage($e, 'Could not load QR tags.');
+    }
 }
-$offset = ($page - 1) * $perPage;
-$tags = $totalTags > 0 ? AssetTag::listTags($listStatus, $perPage, $offset, $zoneFilter) : [];
 $fromRow = $totalTags === 0 ? 0 : $offset + 1;
 $toRow = min($offset + count($tags), $totalTags);
 
@@ -131,9 +172,9 @@ require_once __DIR__ . '/includes/header.php';
     </div>
     <a href="qr_scanner.php" class="btn btn-primary cfg-done-btn">Scan QR Tag</a>
 </div>
-<p style="color:var(--text-secondary); font-size:0.875rem; margin:-0.35rem 0 1rem; max-width:36rem;">
-    Print empty stickers first (<strong>Logo + QR only</strong>). Field team scans → fills store/freezer data → submit.
-    Later scans show full details.
+<p style="color:var(--text-secondary); font-size:0.875rem; margin:-0.35rem 0 1rem; max-width:40rem;">
+    Zone-wise blank QR print → scan → <strong>profile + SIM</strong>.
+    Stickers: <strong>Logo + QR only</strong>. User targets: <a href="tasks.php">Tasks</a>.
 </p>
 
 <?php if ($error): ?>
@@ -181,6 +222,7 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 </div>
 
+<?php if ($canCreateQr): ?>
 <div class="blank-qr-generate" style="margin-bottom:1.25rem;">
     <div class="card" style="margin:0; width:100%;">
         <div class="card-header">
@@ -209,14 +251,14 @@ require_once __DIR__ . '/includes/header.php';
                     </div>
                 </div>
                 <p style="font-size:0.8rem; color:#64748b; margin:0 0 0.5rem;">
-                    Tag format: <strong>RO</strong> (ReeferON) + zone + random —
+                    Tag format: <strong>RO</strong> + zone + random —
                     e.g. <code id="tag-preview" style="font-weight:700; color:#0f172a;">RO-WE-XXXXXX</code>
                 </p>
                 <p style="font-size:0.8rem; color:#64748b; margin:0 0 0.5rem;">
                     Batch: <code id="batch-preview" style="font-weight:700; color:#0f172a;">—</code>
                 </p>
                 <p style="font-size:0.8rem; color:#64748b; margin:0 0 1rem;">
-                    Sticker print shows <strong>only logo + QR</strong> — no type/model/store text.
+                    Use zone to plan tasks: e.g. West 50 QR → West team fills 50 store profiles.
                 </p>
                 <button type="submit" class="btn btn-primary">Generate blank QR tags</button>
             </form>
@@ -246,6 +288,7 @@ require_once __DIR__ . '/includes/header.php';
         </div>
     </div>
 </div>
+<?php endif; ?>
 
 <div class="card tag-inventory">
     <div class="card-header tag-inventory-head">

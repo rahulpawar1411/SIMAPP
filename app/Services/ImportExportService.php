@@ -49,6 +49,7 @@ class ImportExportService {
             'address',
             'latitude',
             'longitude',
+            'location_link', // optional Maps URL; blank → built from lat/lng
             // Operator / compliance
             'contact_person',
             'phone_number',
@@ -56,22 +57,17 @@ class ImportExportService {
             'aadhar_number',
             'fssai_number',
             'gst_number',
-            // Store + Aadhaar photos (filename → uploads/import/)
-            'image_store_front',
-            'image_aadhar_card',
-            'image_aadhar_back',
+            'store_status', // store Active/Inactive (separate from freezer status)
             // Full names in CSV; system maps to short codes for Unique ID (Deep Freezer→DF, Rockwell→RW)
             'freezer_type',
             'company',
             'model_number',
             'installation_date',
             'unique_freezer_id',
+            'asset_tag_code', // optional blank RO-… sticker; empty → auto QR tag after create
             'capacity_litres',
             'freezer_condition',
             'status',
-            // Freezer photos
-            'image_left_side',
-            'image_right_side',
             // IoT device (optional — blank = no device; next phase)
             'iot_serial',
             'iot_imei',
@@ -80,49 +76,44 @@ class ImportExportService {
             'iot_type',
             'iot_owner',
             'iot_model',
-            'image_iot_device',
             'notes',
         ]);
     }
 
     public static function sampleRows(): array {
-        // Combined Store + Freezer hub samples (latest rules)
-        // Blank outlet_id → auto AMD1-380009-0001 style
-        // Blank unique_freezer_id → auto from ID parts
-        // Photos = filename only in uploads/import/
+        // Combined Store + Freezer hub samples (no image columns — photos via app later)
+        // Blank outlet_id / unique_freezer_id / asset_tag_code → auto
         $base = [
             'zone' => 'WEST',
             'state' => 'Gujarat',
             'city' => 'Ahmedabad',
             'pincode' => '380009',
             'location_type' => 'Retail Store',
-            'location_code' => 'AMD1', // same style as freezer Unique ID location part
-            'outlet_id' => '', // blank → auto e.g. AMD1-380009-0001
+            'location_code' => 'AMD1',
+            'outlet_id' => '',
             'store_name' => 'Baskin Robbins - CG Road Hub',
             'customer_name' => 'Baskin Robbins India',
             'distributor_name' => '',
             'address' => 'Shop 12, CG Road',
-            'latitude' => '', // blank → auto city-center GPS on import (map still shows)
+            'latitude' => '',
             'longitude' => '',
+            'location_link' => '',
             'contact_person' => 'Store Manager',
             'phone_number' => '9876543210',
             'email' => 'manager@example.com',
             'aadhar_number' => '',
             'fssai_number' => '',
             'gst_number' => '',
-            'image_store_front' => 'store_1_front.jpg',
-            'image_aadhar_card' => 'store_1_aadhar_front.jpg',
-            'image_aadhar_back' => 'store_1_aadhar_back.jpg',
+            'store_status' => 'Active',
             'freezer_type' => 'Deep Freezer',
             'company' => 'Rockwell',
             'model_number' => 'SFR550DDU',
             'installation_date' => date('Y-m-d'),
-            'unique_freezer_id' => '', // blank → auto (random unit seq)
+            'unique_freezer_id' => '',
+            'asset_tag_code' => '',
             'capacity_litres' => '550',
             'freezer_condition' => 'WORKING CONDITION',
             'status' => 'Active',
-            'image_left_side' => 'freezer_1_left.jpg',
-            'image_right_side' => 'freezer_1_right.jpg',
             'iot_serial' => 'RF-IOT-99210',
             'iot_imei' => '864201048291048',
             'iot_sim_number' => '8991000900123456789',
@@ -130,27 +121,19 @@ class ImportExportService {
             'iot_type' => 'Temperature & GPS',
             'iot_owner' => 'ReeferON Own Device',
             'iot_model' => 'RF-T100',
-            'image_iot_device' => 'iot_1_device.jpg',
-            'notes' => 'Photos REQUIRED · blank lat/lng = city GPS · blank IDs = auto · files in uploads/import/',
+            'notes' => 'Blank lat/lng = city GPS · blank IDs = auto · photos add later in app',
         ];
 
-        // Row1: new store + freezer + IoT (unit seq auto-random)
-        // Row2: SAME store (reuse outlet after first import) + 2nd freezer + IoT
-        // Row3: different store + freezer + IoT
         $rows = [];
         $rows[] = $base;
 
         $row2 = $base;
-        $row2['outlet_id'] = ''; // after import #1, paste generated AMD1-380009-0001 here to link same store
-        $row2['image_store_front'] = 'store_1_front.jpg'; // required (or reuse same filename)
-        $row2['image_left_side'] = 'freezer_2_left.jpg';
-        $row2['image_right_side'] = 'freezer_2_right.jpg';
+        $row2['outlet_id'] = ''; // after import #1, paste generated outlet_id to link same store
         $row2['iot_serial'] = 'RF-IOT-99211';
         $row2['iot_imei'] = '';
         $row2['iot_sim_number'] = '8991000900123456790';
         $row2['iot_sim_company'] = 'Airtel';
-        $row2['image_iot_device'] = 'iot_2_device.jpg';
-        $row2['notes'] = '2nd freezer same store — set outlet_id after row1 · store + freezer photos required';
+        $row2['notes'] = '2nd freezer same store — set outlet_id after row1';
         $rows[] = $row2;
 
         $row3 = $base;
@@ -159,39 +142,39 @@ class ImportExportService {
         $row3['pincode'] = '380054';
         $row3['location_code'] = 'AMD1';
         $row3['outlet_id'] = '';
-        $row3['image_store_front'] = 'store_2_front.jpg';
-        $row3['image_aadhar_card'] = 'store_2_aadhar_front.jpg';
-        $row3['image_aadhar_back'] = 'store_2_aadhar_back.jpg';
-        $row3['image_left_side'] = 'freezer_3_left.jpg';
-        $row3['image_right_side'] = 'freezer_3_right.jpg';
         $row3['iot_serial'] = 'RF-IOT-99212';
         $row3['iot_imei'] = '';
         $row3['iot_sim_number'] = '8991000900123456791';
         $row3['iot_sim_company'] = 'VI';
-        $row3['image_iot_device'] = 'iot_3_device.jpg';
         $row3['notes'] = 'New store → auto outlet_id e.g. AMD1-380054-0001';
         $rows[] = $row3;
 
         return $rows;
     }
 
+    /**
+     * All columns that can create / fill a store profile (matches Store::create).
+     * Photos = filename only in uploads/import/.
+     */
     public static function storeColumns(): array {
         return [
-            // Filter sequence
+            // Location filters
             'zone',
             'state',
             'city',
             'pincode',
             'location_type',
-            'location_code',
-            // Store identity (blank outlet_id → AMD1-380009-0001)
+            'location_code', // used to build outlet_id when blank
+            // Store identity (blank outlet_id → e.g. AMD1-380009-0001)
             'outlet_id',
             'store_name',
             'customer_name',
             'distributor_name',
             'address',
+            // GPS / maps
             'latitude',
             'longitude',
+            'location_link',
             // Operator / compliance
             'contact_person',
             'phone_number',
@@ -200,10 +183,17 @@ class ImportExportService {
             'fssai_number',
             'gst_number',
             'status',
-            // Photos
+            // Photos → uploads/import/
             'image_store_front',
             'image_aadhar_card',
             'image_aadhar_back',
+            // Optional — if blank, import still creates freezer + QR with defaults
+            'freezer_type',
+            'company',
+            'model_number',
+            'unique_freezer_id',
+            'asset_tag_code', // existing blank RO-… sticker; blank → auto new QR tag
+            'image_left_side',
         ];
     }
 
@@ -415,21 +405,23 @@ class ImportExportService {
         );
     }
 
-    public static function streamStoreTemplate(): void {
-        $row = [
+    /** Sample row with every store-profile field filled (or blank = auto). */
+    public static function storeSampleRows(): array {
+        return [[
             'zone' => 'WEST',
             'state' => 'Gujarat',
             'city' => 'Ahmedabad',
             'pincode' => '380009',
             'location_type' => 'Retail Store',
             'location_code' => 'AMD1',
-            'outlet_id' => '', // auto → AMD1-380009-0001
+            'outlet_id' => '', // blank → auto e.g. AMD1-380009-0001
             'store_name' => 'Baskin Robbins - CG Road Hub',
             'customer_name' => 'Baskin Robbins India',
             'distributor_name' => '',
             'address' => 'Shop 12, CG Road',
-            'latitude' => '',
+            'latitude' => '', // blank → city-center GPS
             'longitude' => '',
+            'location_link' => '', // blank → auto Maps URL from lat/lng
             'contact_person' => 'Store Manager',
             'phone_number' => '9876543210',
             'email' => 'manager@example.com',
@@ -440,12 +432,30 @@ class ImportExportService {
             'image_store_front' => 'store_cg_road_front.jpg',
             'image_aadhar_card' => 'manager_aadhar_front.jpg',
             'image_aadhar_back' => 'manager_aadhar_back.jpg',
-        ];
+            'freezer_type' => 'Deep Freezer', // blank → Deep Freezer
+            'company' => 'Rockwell',         // blank → Rockwell
+            'model_number' => 'SFR550DDU',  // blank → SFR550DDU
+            'unique_freezer_id' => '',      // blank → auto Unique ID + QR
+            'asset_tag_code' => '',         // blank → auto RO-{ZONE}-###### QR tag
+            'image_left_side' => '',        // blank → reuse store front photo
+        ]];
+    }
+
+    public static function streamStoreTemplate(): void {
         self::streamXlsx(
-            'reeferon_store_template_v2.xlsx',
+            'reeferon_store_template_v3.xlsx',
             self::storeColumns(),
-            [$row],
+            self::storeSampleRows(),
             static fn () => 'store'
+        );
+    }
+
+    /** Store-only CSV — all fields that build a store profile (no freezer columns). */
+    public static function streamStoreTemplateCsv(): void {
+        self::streamCsv(
+            'reeferon_store_template_v3.csv',
+            self::storeColumns(),
+            self::storeSampleRows()
         );
     }
 
@@ -541,11 +551,54 @@ class ImportExportService {
         );
     }
 
+    /**
+     * Build export filters from request (calendar range + optional field).
+     *
+     * @param array<string, mixed> $src Usually $_GET
+     * @return array<string, mixed>
+     */
+    public static function filtersFromRequest(array $src = []): array {
+        $dateFrom = trim((string)($src['date_from'] ?? ''));
+        $dateTo = trim((string)($src['date_to'] ?? ''));
+        $dateField = strtolower(trim((string)($src['date_field'] ?? 'installation_date')));
+        if (!in_array($dateField, ['installation_date', 'created_at', 'updated_at'], true)) {
+            $dateField = 'installation_date';
+        }
+        $filters = [
+            'date_field' => $dateField,
+            'date_from' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom) ? $dateFrom : '',
+            'date_to' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo) ? $dateTo : '',
+        ];
+        // Swap if user picked reverse range
+        if ($filters['date_from'] !== '' && $filters['date_to'] !== '' && $filters['date_from'] > $filters['date_to']) {
+            $tmp = $filters['date_from'];
+            $filters['date_from'] = $filters['date_to'];
+            $filters['date_to'] = $tmp;
+        }
+        return $filters;
+    }
+
+    private static function exportFileStamp(array $filters = []): string {
+        $base = date('Ymd_His');
+        $from = trim((string)($filters['date_from'] ?? ''));
+        $to = trim((string)($filters['date_to'] ?? ''));
+        if ($from !== '' && $to !== '') {
+            return $from . '_to_' . $to;
+        }
+        if ($from !== '') {
+            return 'from_' . $from . '_' . $base;
+        }
+        if ($to !== '') {
+            return 'to_' . $to . '_' . $base;
+        }
+        return $base;
+    }
+
     /** Full hub export as .xlsx — all details (full name + short code) + colored headers. */
-    public static function streamExport(): void {
-        $mappedRows = self::buildExportRows();
+    public static function streamExport(array $filters = []): void {
+        $mappedRows = self::buildExportRows($filters);
         self::streamXlsx(
-            'reeferon_hub_export_' . date('Ymd_His') . '.xlsx',
+            'reeferon_hub_export_' . self::exportFileStamp($filters) . '.xlsx',
             self::exportColumns(),
             $mappedRows,
             [self::class, 'hubColumnSection'],
@@ -554,10 +607,10 @@ class ImportExportService {
     }
 
     /** Same full export as CSV (no colors). */
-    public static function streamExportCsv(): void {
-        $mappedRows = self::buildExportRows();
+    public static function streamExportCsv(array $filters = []): void {
+        $mappedRows = self::buildExportRows($filters);
         self::streamCsv(
-            'reeferon_hub_export_' . date('Ymd_His') . '.csv',
+            'reeferon_hub_export_' . self::exportFileStamp($filters) . '.csv',
             self::exportColumns(),
             $mappedRows
         );
@@ -757,16 +810,27 @@ class ImportExportService {
             return strtolower(trim(preg_replace('/^\xEF\xBB\xBF/', '', (string)$h)));
         }, $header);
 
-        $required = ['store_name', 'address', 'city', 'pincode', 'freezer_type', 'model_number'];
+        // Store profile columns always required. Freezer columns only if this is a hub template.
+        $required = ['store_name', 'address', 'city', 'pincode'];
         foreach ($required as $col) {
             if (!in_array($col, $header, true)) {
                 fclose($fh);
                 throw new Exception("CSV is missing required column: {$col}");
             }
         }
-        if (!in_array('company', $header, true) && !in_array('company_code', $header, true)) {
-            fclose($fh);
-            throw new Exception('CSV is missing required column: company (full name e.g. Rockwell)');
+        $hasFreezerHeader = in_array('freezer_type', $header, true)
+            || in_array('model_number', $header, true);
+        if ($hasFreezerHeader) {
+            foreach (['freezer_type', 'model_number'] as $col) {
+                if (!in_array($col, $header, true)) {
+                    fclose($fh);
+                    throw new Exception("CSV is missing required column: {$col}");
+                }
+            }
+            if (!in_array('company', $header, true) && !in_array('company_code', $header, true)) {
+                fclose($fh);
+                throw new Exception('CSV is missing required column: company (full name e.g. Rockwell)');
+            }
         }
 
         $created = 0;
@@ -814,19 +878,28 @@ class ImportExportService {
         $freezerTypeRaw = trim($row['freezer_type'] ?? '');
         $companyRaw = trim($row['company'] ?? ($row['company_code'] ?? ($row['brand'] ?? '')));
         $modelNumber = trim($row['model_number'] ?? '');
+        $leftName = trim((string)($row['image_left_side'] ?? ''));
         $locationCode = MasterData::resolveLocationCodeForCity($city, $row['location_code'] ?? '');
 
+        // Every import row creates store profile + freezer + QR.
+        // Missing freezer fields → defaults (Deep Freezer / Rockwell / SFR550DDU).
         if ($storeName === '' || $address === '' || $city === '') {
             throw new Exception('store_name, address and city are required.');
         }
         if (!preg_match('/^\d{6}$/', $pincode)) {
             throw new Exception('pincode must be 6 digits.');
         }
-        if ($freezerTypeRaw === '' || $companyRaw === '' || $modelNumber === '') {
-            throw new Exception('freezer_type, company and model_number are required.');
+
+        if ($freezerTypeRaw === '') {
+            $freezerTypeRaw = 'Deep Freezer';
+        }
+        if ($companyRaw === '') {
+            $companyRaw = 'Rockwell';
+        }
+        if ($modelNumber === '') {
+            $modelNumber = 'SFR550DDU';
         }
 
-        // Full names in CSV → short codes for Unique ID (Deep Freezer→DF, Rockwell→RW)
         $freezerType = MasterData::resolveFreezerTypeCode($freezerTypeRaw);
         $companyCode = MasterData::resolveBrandCode($companyRaw);
         if (!$freezerType) {
@@ -835,9 +908,6 @@ class ImportExportService {
         if (!$companyCode) {
             throw new Exception("Unknown company '{$companyRaw}'. Use full name e.g. Rockwell.");
         }
-
-        $outletId = trim($row['outlet_id'] ?? '');
-        $existingStore = $outletId !== '' ? Store::findByOutletId($outletId) : null;
 
         $installDate = trim($row['installation_date'] ?? '');
         if ($installDate === '') {
@@ -858,26 +928,16 @@ class ImportExportService {
             throw new Exception("Freezer ID '{$uniqueId}' already exists.");
         }
 
-        // Photos REQUIRED (same as profile form): store front + freezer full
+        $assetTagCode = strtoupper(trim((string)($row['asset_tag_code'] ?? '')));
+
+        $outletId = trim($row['outlet_id'] ?? '');
+        $existingStore = $outletId !== '' ? Store::findByOutletId($outletId) : null;
+
+        // Image columns removed from template — photos optional (legacy CSV still accepted)
         $storeFrontName = trim((string)($row['image_store_front'] ?? ''));
-        $leftName = trim((string)($row['image_left_side'] ?? ''));
         $rightName = trim((string)($row['image_right_side'] ?? ''));
         $iotEnabled = AppConfig::IOT_ENABLED;
-        $iotSerialCheck = $iotEnabled ? trim((string)($row['iot_serial'] ?? '')) : '';
         $iotImgName = $iotEnabled ? trim((string)($row['image_iot_device'] ?? '')) : '';
-
-        if ($leftName === '') {
-            throw new Exception('image_left_side (freezer full photo) is required (filename in uploads/import/).');
-        }
-        if ($storeFrontName === '' && !$existingStore) {
-            throw new Exception('image_store_front is required for new stores (filename in uploads/import/).');
-        }
-        if ($storeFrontName === '' && $existingStore && empty($existingStore['image_store_front'])) {
-            throw new Exception('image_store_front is required (existing store has no store photo yet).');
-        }
-        if ($iotEnabled && $iotSerialCheck !== '' && $iotImgName === '') {
-            throw new Exception('image_iot_device is required when iot_serial is provided.');
-        }
 
         $imgStoreFront = null;
         $imgLeft = null;
@@ -891,12 +951,20 @@ class ImportExportService {
             } elseif ($existingStore) {
                 $imgStoreFront = $existingStore['image_store_front'] ?? null;
             }
-            $imgAadhar = FileUploadService::promoteImportImage($row['image_aadhar_card'] ?? '', 'stores', 'aadhar_front');
-            $imgAadharBack = FileUploadService::promoteImportImage($row['image_aadhar_back'] ?? '', 'stores', 'aadhar_back');
-            $imgLeft = FileUploadService::promoteImportImage($leftName, 'freezers', 'frz_full');
-            $imgRight = $rightName !== ''
-                ? FileUploadService::promoteImportImage($rightName, 'freezers', 'frz_right')
-                : null;
+            if (trim((string)($row['image_aadhar_card'] ?? '')) !== '') {
+                $imgAadhar = FileUploadService::promoteImportImage($row['image_aadhar_card'], 'stores', 'aadhar_front');
+            }
+            if (trim((string)($row['image_aadhar_back'] ?? '')) !== '') {
+                $imgAadharBack = FileUploadService::promoteImportImage($row['image_aadhar_back'], 'stores', 'aadhar_back');
+            }
+            if ($leftName !== '') {
+                $imgLeft = FileUploadService::promoteImportImage($leftName, 'freezers', 'frz_full');
+            } elseif ($imgStoreFront) {
+                $imgLeft = $imgStoreFront;
+            }
+            if ($rightName !== '') {
+                $imgRight = FileUploadService::promoteImportImage($rightName, 'freezers', 'frz_right');
+            }
             if ($iotEnabled && $iotImgName !== '') {
                 $imgIot = FileUploadService::promoteImportImage($iotImgName, 'iot', 'iot_dev');
             }
@@ -904,20 +972,37 @@ class ImportExportService {
             throw new Exception($e->getMessage());
         }
 
-        // Excel users often skip lat/lng — fill city-center GPS so profile map still shows.
-        // Exact pin: capture later via Store Front GPS on profile edit.
+        // Lat/lng: use CSV when set; for new stores blank → city-center; never wipe existing GPS on re-import
         $latIn = trim((string)($row['latitude'] ?? ''));
         $lngIn = trim((string)($row['longitude'] ?? ''));
         $lat = $latIn !== '' ? (float)$latIn : null;
         $lng = $lngIn !== '' ? (float)$lngIn : null;
         $gpsAccuracy = null;
-        if ($lat === null || $lng === null) {
+        $keepExistingGps = false;
+        if (($lat === null || $lng === null) && $existingStore) {
+            $exLat = $existingStore['latitude'] ?? null;
+            $exLng = $existingStore['longitude'] ?? null;
+            if ($exLat !== null && $exLat !== '' && $exLng !== null && $exLng !== '') {
+                $lat = (float)$exLat;
+                $lng = (float)$exLng;
+                $gpsAccuracy = isset($existingStore['gps_accuracy']) ? (float)$existingStore['gps_accuracy'] : null;
+                $keepExistingGps = true;
+            }
+        }
+        if (!$keepExistingGps && ($lat === null || $lng === null)) {
             $cityGps = MasterData::resolveCityGps($city);
             if ($cityGps) {
                 $lat = $cityGps['lat'];
                 $lng = $cityGps['lng'];
                 $gpsAccuracy = $cityGps['accuracy']; // 5000m = city approx
             }
+        }
+
+        // Hub: store_status column. Store CSV: status column.
+        if (array_key_exists('store_status', $row)) {
+            $storeStatus = trim((string)$row['store_status']) ?: 'Active';
+        } else {
+            $storeStatus = trim((string)($row['status'] ?? 'Active')) ?: 'Active';
         }
 
         $storePayload = [
@@ -944,10 +1029,11 @@ class ImportExportService {
             'latitude' => $lat,
             'longitude' => $lng,
             'gps_accuracy' => $gpsAccuracy,
+            'location_link' => trim((string)($row['location_link'] ?? '')),
             'image_store_front' => $imgStoreFront,
             'image_aadhar_card' => $imgAadhar,
             'image_aadhar_back' => $imgAadharBack,
-            'status' => 'Active',
+            'status' => $storeStatus,
             'created_by' => $createdBy,
         ];
 
@@ -957,7 +1043,6 @@ class ImportExportService {
                 'outlet_id' => $existingStore['outlet_id'],
             ]));
         } else {
-            // Ensure unique outlet if blank generator collided
             if ($outletId !== '' && Store::findByOutletId($outletId)) {
                 throw new Exception("Outlet ID '{$outletId}' already exists.");
             }
@@ -983,6 +1068,7 @@ class ImportExportService {
             'status' => ($row['status'] ?? '') !== '' ? $row['status'] : 'Active',
             'notes' => $row['notes'] ?? '',
             'created_by' => $createdBy,
+            'asset_tag_code' => $assetTagCode !== '' ? $assetTagCode : null,
         ];
         if ($iotEnabled) {
             $freezerPayload['iot_serial'] = trim($row['iot_serial'] ?? '');
@@ -993,6 +1079,9 @@ class ImportExportService {
             $freezerPayload['iot_owner'] = trim($row['iot_owner'] ?? '') !== '' ? trim($row['iot_owner']) : 'ReeferON Own Device';
             $freezerPayload['iot_model'] = trim($row['iot_model'] ?? '') !== '' ? trim($row['iot_model']) : 'RF-T100';
         }
+
+        // Creates Unique Freezer ID + Unique-ID QR (or assigns asset_tag_code sticker).
+        // Do NOT call ensureForFreezer here — it would overwrite Unique-ID QR with a new RO-tag.
         Freezer::create($freezerPayload);
     }
 }

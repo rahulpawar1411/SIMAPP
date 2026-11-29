@@ -116,8 +116,14 @@ class Freezer {
             $qrData = $blankTag['qr_code_data'] ?? QRCodeService::getTagScanUrl($assetTagCode);
         } else {
             $qrResult = QRCodeService::generateAndSave($uniqueId);
+            if (empty($qrResult['success'])) {
+                throw new Exception($qrResult['error'] ?? 'Could not generate QR code for freezer.');
+            }
             $qrPath = $qrResult['file_path'] ?? null;
             $qrData = $qrResult['payload'] ?? $uniqueId;
+            if ($qrPath === null || $qrPath === '') {
+                throw new Exception('QR file was not saved. Check uploads/qrcodes permissions.');
+            }
         }
 
         // 3. Insert Freezer Record
@@ -236,8 +242,11 @@ class Freezer {
             }
             // Regenerate QR code if ID changed
             $qrResult = QRCodeService::generateAndSave($uniqueId);
-            $qrPath = $qrResult['file_path'];
-            $qrData = $qrResult['payload'];
+            if (empty($qrResult['success'])) {
+                throw new Exception($qrResult['error'] ?? 'Could not regenerate QR code.');
+            }
+            $qrPath = $qrResult['file_path'] ?? null;
+            $qrData = $qrResult['payload'] ?? $uniqueId;
         } else {
             $qrPath = $existing['qr_code_path'];
             $qrData = $existing['qr_code_data'];
@@ -661,6 +670,24 @@ class Freezer {
                 $params[$key] = $code;
             }
             $where[] = 's.city IN (' . implode(',', $ph) . ')';
+        }
+
+        // Calendar range (export / list) — installation_date or created_at
+        $dateFieldRaw = strtolower(trim((string)($filters['date_field'] ?? 'installation_date')));
+        $dateCol = match ($dateFieldRaw) {
+            'created_at', 'created' => 'f.created_at',
+            'updated_at', 'updated' => 'f.updated_at',
+            default => 'f.installation_date',
+        };
+        $dateFrom = trim((string)($filters['date_from'] ?? ''));
+        $dateTo = trim((string)($filters['date_to'] ?? ''));
+        if ($dateFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+            $where[] = "DATE({$dateCol}) >= :date_from";
+            $params['date_from'] = $dateFrom;
+        }
+        if ($dateTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+            $where[] = "DATE({$dateCol}) <= :date_to";
+            $params['date_to'] = $dateTo;
         }
 
         $missingList = self::normalizeFilterList($filters['missing'] ?? null);

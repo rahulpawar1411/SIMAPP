@@ -9,8 +9,10 @@ use App\Services\AuthService;
 use App\Services\AppLogger;
 use App\Config\AppConfig;
 
-// Admin only — Notifications / Reports / Logs
-AuthService::requireRole(AppConfig::ROLE_SUPER_ADMIN);
+AuthService::requireLogin();
+if (!AuthService::canFeature('menu_logs_view') && !AuthService::hasRole(AppConfig::ROLE_SUPER_ADMIN)) {
+    AuthService::requireFeature('menu_logs_view');
+}
 
 $files = AppLogger::listLogFiles();
 $file = trim((string)($_GET['file'] ?? ''));

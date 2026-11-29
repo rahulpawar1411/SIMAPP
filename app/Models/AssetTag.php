@@ -6,6 +6,13 @@ use App\Services\QRCodeService;
 use PDO;
 use Exception;
 
+/**
+ * Blank / assigned QR tags (RO-{ZONE}-######).
+ *
+ * @see blank_qr.php          Generate / list / filter unused tags
+ * @see blank_qr_print.php    Sticker print
+ * @see field_home.php        Unused QR KPI via getStats($zone)
+ */
 class AssetTag {
 
     private static bool $tableReady = false;
@@ -63,18 +70,19 @@ class AssetTag {
     }
 
     /**
-     * Tag format: RO-{ZONE}-{RANDOM6}
-     * Example: RO-SO-A7K2M9 (ReeferON + South + random)
+     * Tag format: RO-{ZONE}-{RANDOM6} e.g. RO-WE-A7K2M9 (West).
+     * Zone codes: zoneTagCodes() SOUTH=SO NORTH=NO WEST=WE EAST=EA.
+     * Used by blank_qr.php batches and ensureForFreezer().
      */
     public static function generateTagCode(?string $zone = null): string {
-        $zoneCode = self::zoneToTagCode($zone);
+        $zc = self::zoneToTagCode($zone);
         $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         do {
             $suffix = '';
             for ($i = 0; $i < 6; $i++) {
                 $suffix .= $chars[random_int(0, strlen($chars) - 1)];
             }
-            $code = 'RO-' . $zoneCode . '-' . $suffix;
+            $code = 'RO-' . $zc . '-' . $suffix;
         } while (self::findByCode($code));
         return $code;
     }
@@ -115,17 +123,20 @@ class AssetTag {
             throw new Exception('Generate between 1 and 200 blank QR tags at a time.');
         }
 
-        $batchLabel = $batchLabel !== null && trim($batchLabel) !== ''
-            ? trim($batchLabel)
-            : ('BATCH-' . date('Ymd-His'));
+        if ($batchLabel !== null && trim($batchLabel) !== '') {
+            $batchLabel = trim($batchLabel);
+        } elseif ($zone !== null && trim((string)$zone) !== '') {
+            $batchLabel = strtoupper(trim((string)$zone)) . '-' . date('Ymd-His');
+        } else {
+            $batchLabel = 'BATCH-' . date('Ymd-His');
+        }
 
-        $zoneCode = self::zoneToTagCode($zone);
         $created = [];
         $pdo = Database::getConnection();
         // Avoid wrapping in a DB transaction: QR file I/O + MySQL DDL side-effects
         // can end the transaction and cause "There is no active transaction" on rollBack.
         for ($i = 0; $i < $count; $i++) {
-            $code = self::generateTagCode($zoneCode);
+            $code = self::generateTagCode($zone);
             $qr = QRCodeService::generateAndSaveTag($code);
             if (empty($qr['success'])) {
                 throw new Exception($qr['error'] ?? 'Failed to generate QR for ' . $code);

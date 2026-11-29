@@ -1,7 +1,9 @@
 <?php
 /**
- * Alias — use the combined health URL.
- * Kept so old bookmarks / monitors still work.
+ * Alias for monitors that still call /api/health_elixia.php.
+ * Same JSON + HTTP status as health.php (no redirect — clients/monitors that
+ * do not follow 302 still get a proper body).
+ *
+ * @see api/health.php
  */
-header('Location: health.php', true, 302);
-exit;
+require __DIR__ . '/health.php';

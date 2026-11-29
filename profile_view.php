@@ -6,7 +6,6 @@ use App\Config\AppConfig;
 use App\Models\Freezer;
 use App\Models\FreezerLifecycle;
 use App\Models\AssetTag;
-use App\Models\AppNotification;
 use App\Models\IoTDevice;
 use App\Services\QRCodeService;
 use App\Services\KycScanGate;
@@ -79,22 +78,6 @@ if ($profileAssetTag && !empty($profileAssetTag['qr_code_path']) && file_exists(
     $qrPath = $profileAssetTag['qr_code_path'];
 }
 
-// Sibling freezers at same store (Associated Freezers card)
-$storeFreezers = [$freezer];
-try {
-    $pdoSf = \App\Config\Database::getConnection();
-    Freezer::ensureSimColumns();
-    $sfStmt = $pdoSf->prepare("SELECT f.id, f.unique_freezer_id, f.status, f.company_code, f.model_number, f.freezer_type
-        FROM freezers f WHERE f.store_id = :sid AND f.deleted_at IS NULL ORDER BY f.id ASC");
-    $sfStmt->execute(['sid' => (int)$freezer['store_id']]);
-    $rows = $sfStmt->fetchAll();
-    if ($rows) {
-        $storeFreezers = $rows;
-    }
-} catch (Throwable $e) {
-    $storeFreezers = [$freezer];
-}
-
 $viewPhone = trim((string)($freezer['phone_number'] ?? ''));
 if ($viewPhone !== '' && !str_starts_with($viewPhone, '+')) {
     $d = preg_replace('/\D/', '', $viewPhone);
@@ -163,13 +146,10 @@ $cleanHistAddress = static function ($addr) use ($splitAddressFreezerId, $freeze
 };
 
 $activeTab = $_GET['tab'] ?? 'overview';
-if ($activeTab === 'documents' || $activeTab === 'location') {
-    $activeTab = 'overview'; // Location merged into Overview map card
+if ($activeTab === 'documents' || $activeTab === 'location' || $activeTab === 'freezer_location' || $activeTab === 'freezers') {
+    $activeTab = 'overview'; // one freezer per store — no multi-freezer list
 }
-$allowedTabs = ['overview', 'freezers', 'amc', 'history'];
-if (AppConfig::ELIXIA_VTS_ENABLED) {
-    $allowedTabs[] = 'freezer_location';
-}
+$allowedTabs = ['overview', 'amc', 'history'];
 if (!in_array($activeTab, $allowedTabs, true)) {
     $activeTab = 'overview';
 }
@@ -196,42 +176,7 @@ $amcGapMonths = (int)($amcStatus['gap_months'] ?? FreezerLifecycle::KYC_GAP_MONT
 $amcAlertLead = (int)($amcStatus['alert_lead_months'] ?? FreezerLifecycle::KYC_ALERT_LEAD_MONTHS);
 
 $isTechnician = (($currentUser['role'] ?? '') === AppConfig::ROLE_TECHNICIAN);
-$pendingEdit = null;
-$myPendingEdit = null;
-$editUnlock = null;
-$lastEditDecision = null;
-try {
-    $pendingEdit = AppNotification::findPendingProfileEdit((int)$freezer['id']);
-    if ($isTechnician && !empty($currentUser['id'])) {
-        $uid = (int)$currentUser['id'];
-        $myPendingEdit = AppNotification::findPendingProfileEditForUser((int)$freezer['id'], $uid);
-        $editUnlock = AppNotification::findActiveEditUnlock((int)$freezer['id'], $uid);
-        if (!$editUnlock && !$myPendingEdit) {
-            $decided = AppNotification::findLatestDecidedEditForUser((int)$freezer['id'], $uid);
-            if ($decided && (string)($decided['status'] ?? '') === 'rejected') {
-                $when = strtotime((string)($decided['reviewed_at'] ?? $decided['created_at'] ?? ''));
-                if ($when && (time() - $when) <= 7 * 86400) {
-                    $lastEditDecision = $decided;
-                }
-            }
-        }
-    }
-} catch (Throwable $e) {
-    $pendingEdit = null;
-    $myPendingEdit = null;
-    $editUnlock = null;
-    $lastEditDecision = null;
-}
 $editBtnLabel = 'Edit';
-if ($isTechnician && !$editUnlock) {
-    if ($myPendingEdit) {
-        $editBtnLabel = 'Edit pending';
-    } elseif ($pendingEdit) {
-        $editBtnLabel = 'Edit locked';
-    } else {
-        $editBtnLabel = 'Request edit';
-    }
-}
 $pageTitle = 'Store Profile: ' . ($freezer['outlet_id'] ?? $freezer['store_name']);
 $bodyClass = $isTechnician ? 'field-app-page field-shell-page' : 'app-profile-page';
 require_once __DIR__ . '/includes/header.php';
@@ -300,81 +245,21 @@ $galleryPhotos = [
     </div>
 <?php endif; ?>
 
-<?php if (!empty($_GET['edit_pending'])): ?>
-    <div class="alert alert-warning app-flash-toast-only" style="margin-bottom:1rem;" data-app-flash="Remark sent for Super Admin approval." data-app-flash-variant="success">
-        Remark sent for Super Admin approval. After approval you can edit this profile.
-    </div>
-<?php endif; ?>
-<?php if (!empty($_GET['edit_cancelled'])): ?>
-    <div class="alert alert-success app-flash-toast-only" style="margin-bottom:1rem;" data-app-flash="Edit request cancelled. You can send a new remark anytime." data-app-flash-variant="success">
-        Edit request cancelled. You can send a new remark anytime.
-    </div>
-<?php endif; ?>
 <?php if (!empty($_GET['edit_locked'])): ?>
     <div class="alert alert-success app-flash-toast-only" style="margin-bottom:1rem;" data-app-flash="Edit locked again. Password will be required next time." data-app-flash-variant="success">
         Edit locked again. Password will be required next time.
     </div>
 <?php endif; ?>
-<?php if ($editUnlock && empty($_GET['edit_pending'])): ?>
-    <div class="alert alert-success" style="margin-bottom:1rem;">
-        Edit access approved (1 save / 24h).
-        <a href="profile_edit.php?id=<?= (int)$freezer['id'] ?>">Open edit form</a>
-    </div>
-<?php elseif ($myPendingEdit && empty($_GET['edit_pending'])): ?>
-    <div class="alert alert-warning" style="margin-bottom:1rem;">
-        Your edit remark is waiting for Super Admin approval.
-        <a href="profile_edit.php?id=<?= (int)$freezer['id'] ?>">View / cancel request</a>
-    </div>
-<?php elseif ($pendingEdit && empty($_GET['edit_pending'])): ?>
-    <div class="alert alert-warning" style="margin-bottom:1rem;">
-        Edit request pending Super Admin approval
-        <?php if (!empty($pendingEdit['created_by_name'])): ?>
-            (by <?= htmlspecialchars((string)$pendingEdit['created_by_name']) ?>)
-        <?php endif; ?>
-        <?php if ($isAdminUser): ?>
-            — <a href="notifications.php">Review now</a>
-        <?php endif; ?>
-    </div>
-<?php elseif ($lastEditDecision): ?>
-    <div class="alert alert-danger" style="margin-bottom:1rem;">
-        Your last edit request was rejected<?= !empty($lastEditDecision['review_notes']) ? ': ' . htmlspecialchars((string)$lastEditDecision['review_notes']) : '.' ?>
-        You can send a new remark.
-    </div>
-<?php endif; ?>
 <?php if (!empty($_GET['created'])): ?>
-    <div class="card" style="margin-bottom: 1.5rem; border: 1px solid #86efac; background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 55%);">
-        <div class="card-body" style="display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center;">
-            <div style="background: #fff; padding: 0.75rem; border-radius: 12px; border: 2px solid #0f172a; box-shadow: var(--shadow-sm);">
-                <?php if ($qrPath && file_exists(__DIR__ . '/' . $qrPath)): ?>
-                    <img src="<?= htmlspecialchars($qrPath) ?>" alt="Generated QR" style="width: 160px; height: 160px; display: block;">
-                <?php endif; ?>
-            </div>
-            <div style="flex: 1; min-width: 220px;">
-                <div class="badge badge-success" style="margin-bottom: 0.5rem;">Profile Saved</div>
-                <h3 style="font-size: 1.15rem; font-weight: 800; color: #0f172a; margin-bottom: 0.35rem;">QR Code generated from filled data</h3>
-                <p style="font-family: var(--font-mono); font-size: 0.9rem; font-weight: 700; color: #0284c7; word-break: break-all; margin-bottom: 0.75rem;">
-                    <?= htmlspecialchars($freezer['unique_freezer_id']) ?>
-                </p>
-                <p style="font-size: 0.85rem; color: #64748b; margin-bottom: 1rem;">
-                    All store / freezer fields are saved. Print the QR image sticker now, or download it.
-                </p>
-                <div style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
-                    <a href="qr_print.php?id=<?= urlencode($freezer['unique_freezer_id']) ?>" target="_blank" class="btn btn-primary">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="6 9 6 2 18 2 18 9"/>
-                            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
-                            <rect x="6" y="14" width="12" height="8"/>
-                        </svg>
-                        <span>Print QR Image</span>
-                    </a>
-                    <?php if ($qrPath): ?>
-                        <a href="<?= htmlspecialchars($qrPath) ?>" download="<?= htmlspecialchars($freezer['unique_freezer_id']) ?>_QR.svg" class="btn btn-secondary">
-                            Download QR
-                        </a>
-                    <?php endif; ?>
-                </div>
-            </div>
-        </div>
+    <div class="alert alert-success sp-created-banner">
+        <strong>Profile saved.</strong>
+        <code><?= htmlspecialchars($freezer['unique_freezer_id']) ?></code>
+        <span class="sp-created-actions">
+            <a href="qr_print.php?id=<?= urlencode($freezer['unique_freezer_id']) ?>" target="_blank" class="btn btn-sm btn-primary">Print QR</a>
+            <?php if ($qrPath): ?>
+                <a href="<?= htmlspecialchars($qrPath) ?>" download="<?= htmlspecialchars($freezer['unique_freezer_id']) ?>_QR.svg" class="btn btn-sm btn-outline">Download QR</a>
+            <?php endif; ?>
+        </span>
     </div>
 <?php endif; ?>
 
@@ -392,77 +277,64 @@ $galleryPhotos = [
     </div>
 <?php endif; ?>
 
-<!-- Store Profile hero (mockup) -->
+<?php
+$heroZone = trim((string)($freezer['store_zone'] ?? $freezer['zone'] ?? ''));
+$heroState = trim((string)($freezer['store_state'] ?? ''));
+$heroCity = trim((string)($freezer['store_city'] ?? ''));
+$heroPin = trim((string)($freezer['store_pincode'] ?? $freezer['pincode_last3'] ?? ''));
+$statusLabel = trim((string)($freezer['status'] ?? '—'));
+$statusIsActive = strcasecmp($statusLabel, 'Active') === 0;
+?>
 <div class="sp-hero-grid">
-    <div class="card sp-hero">
+    <article class="card sp-hero">
         <div class="sp-hero-media">
             <?php if ($storeFrontOk): ?>
                 <img src="<?= htmlspecialchars($freezer['image_store_front']) ?>" alt="Store front" class="lightbox-trigger" loading="lazy" decoding="async" data-caption="<?= htmlspecialchars($freezer['store_name']) ?>">
             <?php else: ?>
-                <div class="sp-hero-placeholder">No store photo</div>
+                <span class="sp-hero-placeholder">No store photo</span>
             <?php endif; ?>
-                </div>
+        </div>
         <div class="sp-hero-body">
-            <div class="sp-hero-top">
-                <div>
-                    <h2 class="sp-store-name"><?= htmlspecialchars($freezer['store_name']) ?></h2>
-                    <div class="sp-outlet"><?= htmlspecialchars($freezer['outlet_id'] ?? '—') ?></div>
-            </div>
-                <?php if (($freezer['status'] ?? '') === 'Active'): ?>
-                    <span class="badge badge-success">Active</span>
-                    <?php else: ?>
-                    <span class="badge badge-warning"><?= htmlspecialchars($freezer['status'] ?? '—') ?></span>
-                    <?php endif; ?>
-                </div>
-            <?php
-            $heroZone = trim((string)($freezer['store_zone'] ?? $freezer['zone'] ?? ''));
-            $heroState = trim((string)($freezer['store_state'] ?? ''));
-            $heroCity = trim((string)($freezer['store_city'] ?? ''));
-            $heroPin = trim((string)($freezer['store_pincode'] ?? $freezer['pincode_last3'] ?? ''));
-            ?>
+            <header class="sp-hero-top">
+                <h2 class="sp-store-name"><?= htmlspecialchars($freezer['store_name']) ?></h2>
+                <span class="badge <?= $statusIsActive ? 'badge-success' : 'badge-warning' ?>"><?= htmlspecialchars($statusIsActive ? 'Active' : ($statusLabel !== '' ? $statusLabel : '—')) ?></span>
+            </header>
+            <p class="sp-outlet"><?= htmlspecialchars($freezer['outlet_id'] ?? '—') ?></p>
             <div class="sp-details-grid">
-                <!-- Row 1 -->
                 <div><span>Owner / Operator</span><strong><?= htmlspecialchars(($freezer['contact_person'] ?? '') !== '' ? $freezer['contact_person'] : 'N/A') ?></strong></div>
                 <div><span>Phone</span><strong><?= htmlspecialchars($viewPhone !== '' ? $viewPhone : 'N/A') ?></strong></div>
                 <div><span>Email</span><strong><?= htmlspecialchars(($freezer['store_email'] ?? '') !== '' ? $freezer['store_email'] : 'N/A') ?></strong></div>
-                <!-- Row 2 -->
                 <div><span>Zone</span><strong><?= htmlspecialchars($heroZone !== '' ? $displayTitleCase($heroZone) : '—') ?></strong></div>
                 <div><span>State</span><strong><?= htmlspecialchars($heroState !== '' ? $displayTitleCase($heroState) : '—') ?></strong></div>
                 <div><span>City</span><strong><?= htmlspecialchars($heroCity !== '' ? $displayTitleCase($heroCity) : '—') ?></strong></div>
-            </div>
-            <div class="sp-details-grid sp-details-row-3">
                 <div><span>PIN</span><strong class="profile-kv-mono"><?= htmlspecialchars($heroPin !== '' ? $heroPin : '—') ?></strong></div>
             </div>
             <div class="sp-address-only">
                 <span>Address</span>
                 <strong><?= htmlspecialchars($heroAddressParts['address'] !== '' ? $heroAddressParts['address'] : '—') ?></strong>
             </div>
-            </div>
         </div>
+    </article>
 
-    <div class="card sp-qr-card">
-        <div class="card-header">
-            <div class="card-title"><span>Asset QR</span></div>
-        </div>
-        <div class="card-body sp-qr-body">
+    <aside class="card sp-qr-card">
+        <h3 class="sp-qr-card-title">Asset QR</h3>
+        <div class="sp-qr-body">
             <div class="sp-qr-frame">
                 <?php if ($qrPath && file_exists(__DIR__ . '/' . $qrPath)): ?>
                     <img src="<?= htmlspecialchars($qrPath) ?>" alt="QR Code">
                 <?php else: ?>
-                    <div class="sp-qr-missing">QR</div>
+                    <span class="sp-qr-missing">QR</span>
                 <?php endif; ?>
             </div>
-            <div class="sp-qr-details">
-                <?php if ($profileAssetTag): ?>
-                    <div class="sp-qr-detail">
-                        <span>Tag code</span>
-                        <strong class="profile-kv-mono"><?= htmlspecialchars($profileAssetTag['tag_code']) ?></strong>
-                    </div>
-                <?php endif; ?>
+            <?php if ($profileAssetTag): ?>
                 <div class="sp-qr-detail">
-                    <span>Unique Freezer ID</span>
-                    <strong class="profile-kv-mono"><?= htmlspecialchars($freezer['unique_freezer_id']) ?></strong>
+                    <span>Tag code</span>
+                    <strong class="profile-kv-mono"><?= htmlspecialchars($profileAssetTag['tag_code']) ?></strong>
                 </div>
+            <?php endif; ?>
+            <div class="sp-qr-detail">
+                <span>Unique Freezer ID</span>
+                <strong class="profile-kv-mono"><?= htmlspecialchars($freezer['unique_freezer_id']) ?></strong>
             </div>
             <div class="sp-qr-actions">
                 <a href="qr_print.php?id=<?= urlencode($freezer['unique_freezer_id']) ?>" target="_blank" class="btn btn-sm btn-primary">Print QR</a>
@@ -471,39 +343,34 @@ $galleryPhotos = [
                 <?php endif; ?>
             </div>
         </div>
-    </div>
+    </aside>
 </div>
 
-<!-- Tabs -->
-<div class="sp-tabs" role="tablist">
+<nav class="sp-tabs" role="tablist">
     <?php
     $tabs = [
         'overview' => 'Store profile',
+        'amc' => 'AMC history (' . count($amcHistory) . ')',
+        'history' => 'History',
     ];
-    if (AppConfig::ELIXIA_VTS_ENABLED) {
-        $tabs['freezer_location'] = 'Freezer location';
-    }
-    $tabs['freezers'] = 'Freezers (' . count($storeFreezers) . ')';
-    $tabs['amc'] = 'AMC history (' . count($amcHistory) . ')';
-    $tabs['history'] = 'History';
     $baseUrl = 'profile_view.php?id=' . urlencode($freezer['unique_freezer_id']);
     foreach ($tabs as $key => $label):
     ?>
         <a href="<?= $baseUrl ?>&tab=<?= $key ?><?= $key === 'history' ? '#store-history' : '' ?>"
            class="sp-tab <?= $activeTab === $key ? 'active' : '' ?>"><?= htmlspecialchars($label) ?></a>
     <?php endforeach; ?>
-                    </div>
+</nav>
 
 <?php
 $renderProfileSection = static function (string $title, array $rows, ?string $headerRightHtml = null): void {
     ?>
     <section class="sp-pro-section">
-        <div class="sp-pro-section-head">
+        <header class="sp-pro-section-head">
             <h3 class="sp-pro-section-title"><?= htmlspecialchars($title) ?></h3>
             <?php if ($headerRightHtml !== null && $headerRightHtml !== ''): ?>
                 <div class="sp-pro-section-actions"><?= $headerRightHtml ?></div>
             <?php endif; ?>
-        </div>
+        </header>
         <dl class="sp-pro-grid">
             <?php foreach ($rows as $row):
                 $label = (string)($row[0] ?? '');
@@ -513,13 +380,7 @@ $renderProfileSection = static function (string $title, array $rows, ?string $he
             ?>
                 <div class="sp-pro-item<?= $wide ? ' is-wide' : '' ?>">
                     <dt><?= htmlspecialchars($label) ?></dt>
-                    <dd>
-                        <?php if ($isHtml): ?>
-                            <?= $value ?>
-                        <?php else: ?>
-                            <?= htmlspecialchars((string)$value) ?>
-                        <?php endif; ?>
-                    </dd>
+                    <dd><?= $isHtml ? $value : htmlspecialchars((string)$value) ?></dd>
                 </div>
             <?php endforeach; ?>
         </dl>
@@ -593,9 +454,195 @@ $renderProfileSection('Store', [
     ['Status', $statusBadge, true],
     ['Install date', (string)($freezer['installation_date'] ?? '—')],
     ['Installed by', $installerDisplay !== '' ? $installerDisplay : '—'],
-    ['Freezers here', (string)count($storeFreezers)],
 ], $editBtn);
 
+if (AppConfig::ELIXIA_VTS_ENABLED):
+    $profileUniqueId = (string)($freezer['unique_freezer_id'] ?? '');
+    $storeLocLabel = trim(implode(', ', array_filter([
+        $storeAddrDisp !== '—' ? $storeAddrDisp : '',
+        $storeCityDisp,
+        $storeStateDisp,
+        trim((string)($freezer['store_pincode'] ?? '')),
+    ], static fn($x) => trim((string)$x) !== '')));
+    if ($storeLocLabel === '') {
+        $storeLocLabel = $valOrDash($freezer['store_name'] ?? '');
+    }
+    $storeLocUrl = '';
+    if ($hasGps) {
+        $storeLocUrl = trim((string)($storeMapsLink ?? ''));
+        if ($storeLocUrl === '') {
+            $storeLocUrl = 'https://www.google.com/maps?q=' . rawurlencode(
+                (string)$freezer['store_latitude'] . ',' . (string)$freezer['store_longitude']
+            );
+        }
+    }
+?>
+    <section class="sp-pro-section sp-lazy-panel" id="elixia-sim-panel"
+             data-unique-id="<?= htmlspecialchars($profileUniqueId) ?>"
+             data-store-location="<?= htmlspecialchars($storeLocLabel) ?>"
+             data-store-maps-url="<?= htmlspecialchars($storeLocUrl) ?>"
+             data-store-last-update="<?= htmlspecialchars($valOrDash($freezer['store_gps_captured_at'] ?? '')) ?>"
+             data-enabled="1">
+        <div class="sp-pro-section-head">
+            <h3 class="sp-pro-section-title">Store &amp; SIM location</h3>
+            <div class="sp-pro-section-actions" data-elixia-actions>
+                <button type="button" class="btn btn-sm btn-outline" data-elixia-refresh disabled>Refresh</button>
+            </div>
+        </div>
+        <dl class="sp-pro-grid" data-elixia-body>
+            <div class="sp-pro-item is-wide">
+                <dt>Status</dt>
+                <dd>
+                    <div class="sp-lazy-loading" role="status" aria-live="polite" style="padding:0.35rem 0;">
+                        <div class="sp-lazy-spinner" aria-hidden="true"></div>
+                        <p style="margin:0.35rem 0 0;">Loading last update &amp; location from API…</p>
+                    </div>
+                </dd>
+            </div>
+        </dl>
+    </section>
+    <script>
+    (function () {
+        var panel = document.getElementById('elixia-sim-panel');
+        if (!panel) return;
+        var body = panel.querySelector('[data-elixia-body]');
+        var actions = panel.querySelector('[data-elixia-actions]');
+        var uniqueId = panel.getAttribute('data-unique-id') || '';
+        var storeLocation = panel.getAttribute('data-store-location') || '';
+        var storeMapsUrl = panel.getAttribute('data-store-maps-url') || '';
+        var storeLastUpdate = panel.getAttribute('data-store-last-update') || '';
+        var loading = false;
+
+        function esc(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+        function dash(v) {
+            var s = String(v == null ? '' : v).trim();
+            return s !== '' ? s : '—';
+        }
+        function urlRow(label, url) {
+            if (url) {
+                return '<div class="sp-pro-item is-wide"><dt>' + esc(label) + '</dt><dd>'
+                    + '<span class="sp-pro-maps-actions">'
+                    + '<a class="sp-pro-link" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a>'
+                    + '<button type="button" class="btn btn-sm btn-outline sp-pro-copy-btn" data-copy="' + esc(url) + '">Copy link</button>'
+                    + '</span></dd></div>';
+            }
+            return '<div class="sp-pro-item is-wide"><dt>' + esc(label) + '</dt><dd>—</dd></div>';
+        }
+        function topRowsHtml(simLastUpdate, simMapsUrl, apiStatusHtml) {
+            var html = '';
+            // Top: SIM + Store last update & URLs
+            html += '<div class="sp-pro-item is-wide"><dt>SIM last update</dt><dd>' + esc(dash(simLastUpdate)) + '</dd></div>';
+            html += urlRow('SIM location URL', simMapsUrl || '');
+            html += '<div class="sp-pro-item is-wide"><dt>Store last update</dt><dd>' + esc(dash(storeLastUpdate)) + '</dd></div>';
+            html += urlRow('Store location URL', storeMapsUrl || '');
+            html += '<div class="sp-pro-item is-wide"><dt>Store location</dt><dd>' + esc(dash(storeLocation)) + '</dd></div>';
+            if (apiStatusHtml) {
+                html += '<div class="sp-pro-item"><dt>SIM / API status</dt><dd>' + apiStatusHtml + '</dd></div>';
+            }
+            return html;
+        }
+        function bindRefresh() {
+            var btn = panel.querySelector('[data-elixia-refresh]');
+            if (btn) btn.addEventListener('click', function () { load(true); });
+        }
+        function renderError(msg) {
+            if (actions) {
+                actions.innerHTML = '<button type="button" class="btn btn-sm btn-outline" data-elixia-refresh>Refresh</button>';
+            }
+            body.innerHTML = topRowsHtml('—', '', esc(msg || 'No API data'));
+            bindRefresh();
+        }
+        function renderSim(device, active) {
+            var lastUpdated = dash(device && device.lastupdated);
+            var maps = '';
+            if (device && device.maps_url && String(device.maps_url).trim()) {
+                maps = String(device.maps_url).trim();
+            } else if (device && device.lat != null && device.lng != null && device.lat !== '' && device.lng !== '') {
+                maps = 'https://www.google.com/maps?q=' + encodeURIComponent(
+                    Number(device.lat).toFixed(6) + ',' + Number(device.lng).toFixed(6)
+                );
+            }
+            var activeBadge = active
+                ? '<span class="badge badge-success">Active</span>'
+                : '<span class="badge badge-warning">Inactive</span>';
+            if (actions) {
+                actions.innerHTML = activeBadge
+                    + (maps ? ' <a class="btn btn-sm btn-primary" href="' + esc(maps) + '" target="_blank" rel="noopener">SIM Maps</a>' : '')
+                    + (storeMapsUrl ? ' <a class="btn btn-sm btn-outline" href="' + esc(storeMapsUrl) + '" target="_blank" rel="noopener">Store Maps</a>' : '')
+                    + ' <button type="button" class="btn btn-sm btn-outline" data-elixia-refresh>Refresh</button>';
+            }
+            body.innerHTML = topRowsHtml(lastUpdated, maps, activeBadge);
+            bindRefresh();
+        }
+        function load(forceRefresh) {
+            if (loading) return;
+            if (!uniqueId) {
+                renderError('Missing Unique Freezer ID.');
+                return;
+            }
+            loading = true;
+            if (actions) {
+                actions.innerHTML = '<span class="badge badge-secondary">Fetching…</span>'
+                    + ' <button type="button" class="btn btn-sm btn-outline" data-elixia-refresh disabled>Refresh</button>';
+            }
+            body.innerHTML = topRowsHtml('…', '', ''
+                + '<div class="sp-lazy-loading" role="status" style="padding:0.35rem 0;">'
+                + '<div class="sp-lazy-spinner" aria-hidden="true"></div>'
+                + '<p style="margin:0.35rem 0 0;">Loading SIM last update &amp; URL from API…</p>'
+                + '</div>');
+            bindRefresh();
+
+            var url = 'api/elixia_live.php?unique_id=' + encodeURIComponent(uniqueId)
+                + (forceRefresh ? '&refresh=1' : '');
+            fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+                .then(function (res) { return res.json().then(function (data) { return data; }); })
+                .then(function (data) {
+                    loading = false;
+                    data = data || {};
+                    if (!data.ok) {
+                        renderError(data.error || 'Could not load Elixia API data.');
+                        return;
+                    }
+                    if (!data.found || !data.device) {
+                        renderError(data.error || 'No matching Freezer / Vehicle no. in Elixia API.');
+                        return;
+                    }
+                    renderSim(data.device, !!data.active);
+                })
+                .catch(function () {
+                    loading = false;
+                    renderError('Network error loading Elixia API.');
+                });
+        }
+        function scheduleLoad() {
+            var run = function () { load(false); };
+            if (window.requestIdleCallback) {
+                window.requestIdleCallback(run, { timeout: 2000 });
+            } else {
+                setTimeout(run, 200);
+            }
+        }
+        if ('IntersectionObserver' in window) {
+            var io = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    if (!entry.isIntersecting) return;
+                    io.disconnect();
+                    scheduleLoad();
+                });
+            }, { rootMargin: '160px 0px' });
+            io.observe(panel);
+        } else {
+            scheduleLoad();
+        }
+    })();
+    </script>
+<?php endif; ?>
+
+<?php
 $tagGpsRows = [];
 if ($profileAssetTag) {
     $tagGpsRows = array_merge($tagGpsRows, [
@@ -654,58 +701,36 @@ $renderProfileSection('Freezer', $freezerRows, $freezerStatusBadge . ' <span cla
 ?>
 
     <section class="sp-pro-section">
-        <div class="sp-pro-section-head">
+        <header class="sp-pro-section-head">
             <h3 class="sp-pro-section-title">Photos</h3>
-        </div>
+        </header>
         <div class="sp-photo-row sp-photo-row-all tech-photo-gallery">
             <?php foreach ($galleryPhotos as $ph):
                 $ok = !empty($ph['path']) && file_exists(__DIR__ . '/' . $ph['path']);
             ?>
-                <div class="sp-photo-tile <?= $ok ? 'has-photo' : '' ?>">
+                <figure class="sp-photo-tile <?= $ok ? 'has-photo' : '' ?>">
                     <?php if ($ok): ?>
                         <img src="<?= htmlspecialchars($ph['path']) ?>" alt="<?= htmlspecialchars($ph['label']) ?>" class="lightbox-trigger" loading="lazy" decoding="async" data-caption="<?= htmlspecialchars($ph['label']) ?>">
-                        <div class="sp-photo-caption"><?= htmlspecialchars($ph['label']) ?></div>
+                        <figcaption class="sp-photo-caption"><?= htmlspecialchars($ph['label']) ?></figcaption>
                     <?php else: ?>
-                        <div class="sp-photo-empty"><?= htmlspecialchars($ph['label']) ?></div>
+                        <span class="sp-photo-empty"><?= htmlspecialchars($ph['label']) ?></span>
                     <?php endif; ?>
-                </div>
+                </figure>
             <?php endforeach; ?>
         </div>
     </section>
 
     <section class="sp-pro-section">
-        <div class="sp-pro-section-head">
-            <h3 class="sp-pro-section-title">Associated freezers</h3>
-            <div class="sp-pro-section-actions"><span class="badge badge-secondary"><?= count($storeFreezers) ?></span></div>
-        </div>
-        <ul class="sp-pro-list">
-            <?php foreach ($storeFreezers as $sf): ?>
-                <li class="<?= (int)$sf['id'] === (int)$freezer['id'] ? 'is-current' : '' ?>">
-                    <a href="profile_view.php?id=<?= urlencode($sf['unique_freezer_id']) ?>">
-                        <strong><?= htmlspecialchars($sf['unique_freezer_id']) ?></strong>
-                        <span><?= htmlspecialchars(trim(($sf['company_code'] ?? '') . ' · ' . ($sf['model_number'] ?? ''), ' ·')) ?></span>
-                    </a>
-                    <?php if (($sf['status'] ?? '') === 'Active'): ?>
-                        <span class="badge badge-success">Active</span>
-                    <?php else: ?>
-                        <span class="badge badge-warning"><?= htmlspecialchars($sf['status'] ?? '—') ?></span>
-                    <?php endif; ?>
-                </li>
-            <?php endforeach; ?>
-        </ul>
-    </section>
-
-    <section class="sp-pro-section">
-        <div class="sp-pro-section-head">
+        <header class="sp-pro-section-head">
             <h3 class="sp-pro-section-title">Recent activity</h3>
-        </div>
+        </header>
         <?php if (empty($lifecycleTimeline)): ?>
             <p class="sp-pro-empty">No activity yet.</p>
         <?php else: ?>
             <ul class="sp-pro-timeline">
                 <?php foreach (array_slice($lifecycleTimeline, 0, 8) as $ev): ?>
                     <li>
-                        <div class="sp-pro-timeline-dot"></div>
+                        <span class="sp-pro-timeline-dot" aria-hidden="true"></span>
                         <div>
                             <strong><?= htmlspecialchars((string)($ev['title'] ?? $ev['type'] ?? 'Event')) ?></strong>
                             <p>
@@ -723,248 +748,6 @@ $renderProfileSection('Freezer', $freezerRows, $freezerStatusBadge . ' <span cla
             </ul>
         <?php endif; ?>
     </section>
-</div>
-
-<?php elseif ($activeTab === 'freezer_location'): ?>
-<?php
-$profileUniqueId = (string)($freezer['unique_freezer_id'] ?? '');
-$elixiaEnabled = AppConfig::ELIXIA_VTS_ENABLED;
-$elixiaAutoRefresh = !empty($_GET['refresh']);
-?>
-<div class="sp-pro-stack">
-    <section class="sp-pro-section sp-lazy-panel" id="elixia-lazy-panel"
-             data-unique-id="<?= htmlspecialchars($profileUniqueId) ?>"
-             data-enabled="<?= $elixiaEnabled ? '1' : '0' ?>"
-             data-auto-refresh="<?= $elixiaAutoRefresh ? '1' : '0' ?>">
-        <div class="sp-pro-section-head">
-            <h3 class="sp-pro-section-title">Elixia API</h3>
-            <div class="sp-pro-section-actions" data-elixia-actions>
-                <button type="button" class="btn btn-sm btn-outline" data-elixia-refresh disabled>Refresh</button>
-            </div>
-        </div>
-        <div class="sp-lazy-body" data-elixia-body>
-            <div class="sp-lazy-loading" role="status" aria-live="polite">
-                <div class="sp-lazy-spinner" aria-hidden="true"></div>
-                <p>Loading live API data…</p>
-                <div class="sp-lazy-skeleton">
-                    <span></span><span></span><span></span><span></span><span></span><span></span>
-                </div>
-            </div>
-        </div>
-    </section>
-</div>
-<script>
-(function () {
-    var panel = document.getElementById('elixia-lazy-panel');
-    if (!panel) return;
-
-    var body = panel.querySelector('[data-elixia-body]');
-    var actions = panel.querySelector('[data-elixia-actions]');
-    var uniqueId = panel.getAttribute('data-unique-id') || '';
-    var enabled = panel.getAttribute('data-enabled') === '1';
-    var loading = false;
-
-    function esc(s) {
-        return String(s == null ? '' : s)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-    function dash(v) {
-        if (v === null || v === undefined) return '—';
-        if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-        var s = String(v).trim();
-        return s !== '' ? s : '—';
-    }
-    function ignLabel(v) {
-        if (v === null || v === undefined || v === '') return '—';
-        if (String(v) === '1' || v === 1 || v === true) return 'ON';
-        if (String(v) === '0' || v === 0 || v === false) return 'OFF';
-        return String(v);
-    }
-    function idleLabel(idleSec) {
-        if (idleSec === null || idleSec === undefined || idleSec === '') return '—';
-        var sec = parseInt(idleSec, 10) || 0;
-        var d = Math.floor(sec / 86400);
-        var h = Math.floor((sec % 86400) / 3600);
-        var m = Math.floor((sec % 3600) / 60);
-        var parts = [];
-        if (d > 0) parts.push(d + 'd');
-        if (h > 0) parts.push(h + 'h');
-        if (m > 0 || !parts.length) parts.push(m + 'm');
-        return parts.join(' ');
-    }
-    function itemHtml(label, valueHtml, wide) {
-        return '<div class="sp-pro-item' + (wide ? ' is-wide' : '') + '">'
-            + '<dt>' + esc(label) + '</dt><dd>' + valueHtml + '</dd></div>';
-    }
-    function textItem(label, value, wide) {
-        return itemHtml(label, esc(dash(value)), !!wide);
-    }
-    function showLoading() {
-        body.innerHTML = '<div class="sp-lazy-loading" role="status" aria-live="polite">'
-            + '<div class="sp-lazy-spinner" aria-hidden="true"></div>'
-            + '<p>Loading live API data…</p>'
-            + '<div class="sp-lazy-skeleton"><span></span><span></span><span></span><span></span><span></span><span></span></div>'
-            + '</div>';
-        if (actions) {
-            actions.innerHTML = '<span class="badge badge-secondary">Fetching…</span>'
-                + ' <button type="button" class="btn btn-sm btn-outline" data-elixia-refresh disabled>Refresh</button>';
-        }
-    }
-    function bindRefresh() {
-        var btn = panel.querySelector('[data-elixia-refresh]');
-        if (btn) btn.addEventListener('click', function () { load(true); });
-    }
-    function renderError(msg, triedFresh) {
-        if (actions) {
-            actions.innerHTML = '<button type="button" class="btn btn-sm btn-outline" data-elixia-refresh>Refresh</button>'
-                + (triedFresh ? ' <span class="badge badge-warning">Tried fresh</span>' : '');
-        }
-        body.innerHTML = '<dl class="sp-pro-grid">' + textItem('status', msg || 'No API data', true) + '</dl>';
-        bindRefresh();
-    }
-    function renderDevice(device, active, fresh) {
-        var lat = device.lat;
-        var lng = device.lng;
-        var hasCoords = lat !== null && lat !== undefined && lng !== null && lng !== undefined && lat !== '' && lng !== '';
-        var maps = hasCoords
-            ? ('https://maps.google.com/?q=' + encodeURIComponent(String(lat) + ',' + String(lng)))
-            : '';
-        var lastUpdated = dash(device.lastupdated);
-        var activeBadge = active
-            ? '<span class="badge badge-success">Active</span>'
-            : '<span class="badge badge-warning">Inactive</span>';
-
-        if (actions) {
-            actions.innerHTML = activeBadge
-                + ' <span class="badge badge-secondary">Last update: ' + esc(lastUpdated) + '</span>'
-                + ' <button type="button" class="btn btn-sm btn-outline" data-elixia-refresh>Refresh</button>'
-                + (fresh ? ' <span class="badge badge-success">Fresh</span>' : '');
-        }
-
-        var preferred = [
-            'vehicleno','vehicleid','unitno','kind','groupname','type','deviceId','status','status_new',
-            'vehicleMotionStatus','deviceTrackingState','ignition','vehiclespeed','idleSince','digitalstatus',
-            'drivername','temperature1','temperature2','temperature3','temperature4','doorSensor1','doorSensor2',
-            'lat','lng','location','direction','odometer','distance','lastupdated','timestamp','utctimestamp',
-            'systemtime','utcsystemtime','shorturl'
-        ];
-        var wideKeys = { vehicleno: 1, location: 1, shorturl: 1, lastupdated: 1 };
-        var html = '';
-        html += itemHtml('Active', activeBadge, false);
-        html += textItem('Last update', lastUpdated, true);
-
-        preferred.forEach(function (key) {
-            var val;
-            if (key === 'ignition') val = ignLabel(device[key]);
-            else if (key === 'idleSince') val = idleLabel(device[key]);
-            else if (key === 'lat') val = hasCoords ? Number(lat).toFixed(6) : '—';
-            else if (key === 'lng') val = hasCoords ? Number(lng).toFixed(6) : '—';
-            else val = dash(device[key]);
-            html += textItem(key, val, !!wideKeys[key]);
-        });
-
-        if (maps) {
-            html += itemHtml(
-                'Maps URL',
-                '<span class="sp-pro-maps-actions">'
-                    + '<a class="sp-pro-link" href="' + esc(maps) + '" target="_blank" rel="noopener">Open Maps</a>'
-                    + '<button type="button" class="btn btn-sm btn-outline sp-pro-copy-btn" data-copy="' + esc(maps) + '">Copy link</button>'
-                    + '</span>',
-                true
-            );
-        }
-
-        Object.keys(device).forEach(function (key) {
-            if (preferred.indexOf(key) !== -1) return;
-            var val = device[key];
-            if (val && typeof val === 'object') {
-                try { val = JSON.stringify(val); } catch (e) { val = String(val); }
-            }
-            html += textItem(key, val, false);
-        });
-
-        body.innerHTML = '<dl class="sp-pro-grid">' + html + '</dl>';
-        bindRefresh();
-    }
-
-    function load(forceRefresh) {
-        if (loading) return;
-        if (!enabled) {
-            renderError('Elixia VTS is disabled.');
-            return;
-        }
-        if (!uniqueId) {
-            renderError('Missing Unique Freezer ID.');
-            return;
-        }
-        loading = true;
-        showLoading();
-        bindRefresh();
-
-        var url = 'api/elixia_live.php?unique_id=' + encodeURIComponent(uniqueId)
-            + (forceRefresh ? '&refresh=1' : '');
-
-        fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
-            .then(function (res) { return res.json().then(function (data) { return { okHttp: res.ok, data: data }; }); })
-            .then(function (pack) {
-                loading = false;
-                var data = pack.data || {};
-                if (!data.ok) {
-                    renderError(data.error || 'Could not load Elixia API data.', !!forceRefresh);
-                    return;
-                }
-                if (!data.found || !data.device) {
-                    renderError(data.error || 'No matching Freezer / Vehicle no. in Elixia API.', !!forceRefresh);
-                    return;
-                }
-                renderDevice(data.device, !!data.active, !!data.fresh || !!forceRefresh);
-                if (forceRefresh && window.history && window.history.replaceState) {
-                    try {
-                        var u = new URL(window.location.href);
-                        u.searchParams.delete('refresh');
-                        window.history.replaceState({}, '', u.pathname + u.search + u.hash);
-                    } catch (e) {}
-                }
-            })
-            .catch(function () {
-                loading = false;
-                renderError('Network error loading Elixia API.', !!forceRefresh);
-            });
-    }
-
-    // Lazy: fetch when panel is near viewport (or immediately if already visible)
-    if ('IntersectionObserver' in window) {
-        var io = new IntersectionObserver(function (entries) {
-            entries.forEach(function (entry) {
-                if (!entry.isIntersecting) return;
-                io.disconnect();
-                load(panel.getAttribute('data-auto-refresh') === '1');
-            });
-        }, { rootMargin: '120px 0px' });
-        io.observe(panel);
-    } else {
-        load(panel.getAttribute('data-auto-refresh') === '1');
-    }
-})();
-</script>
-
-<?php elseif ($activeTab === 'freezers'): ?>
-<div class="card">
-    <div class="card-header"><div class="card-title"><span>Freezers at this store (<?= count($storeFreezers) ?>)</span></div></div>
-    <div class="card-body" style="padding:0;">
-        <ul class="sp-freezer-list">
-            <?php foreach ($storeFreezers as $sf): ?>
-                <li class="<?= (int)$sf['id'] === (int)$freezer['id'] ? 'is-current' : '' ?>">
-                    <a href="profile_view.php?id=<?= urlencode($sf['unique_freezer_id']) ?>">
-                        <code><?= htmlspecialchars($sf['unique_freezer_id']) ?></code>
-                        <span><?= htmlspecialchars(($sf['company_code'] ?? '') . ' · ' . ($sf['model_number'] ?? '') . ' · ' . ($sf['freezer_type'] ?? '')) ?></span>
-                    </a>
-                    <span class="badge <?= ($sf['status'] ?? '') === 'Active' ? 'badge-success' : 'badge-warning' ?>"><?= htmlspecialchars($sf['status'] ?? '—') ?></span>
-                </li>
-            <?php endforeach; ?>
-        </ul>
-    </div>
 </div>
 
 <?php elseif ($activeTab === 'amc'): ?>

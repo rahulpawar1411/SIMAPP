@@ -3,6 +3,9 @@
  * Print blank asset tags (logo + QR only).
  * A4 portrait, 4 stickers per page (2×2).
  * Technicians with a zone assignment only print tags for that zone.
+ *
+ * @see blank_qr.php            Inventory / generate / filter (passes ?ids= or zone)
+ * @see app/Models/AssetTag.php Tag codes + getByIds / listFiltered
  */
 require_once __DIR__ . '/vendor/autoload.php';
 
@@ -19,7 +22,6 @@ if ($filterZone === 'ALL') {
     $filterZone = '';
 }
 
-// Force technician print filter to their assigned zone (ignore other zone query params)
 $areaScope = AuthService::areaScope();
 if (($areaScope['zone'] ?? '') !== '') {
     $filterZone = strtoupper((string)$areaScope['zone']);
@@ -39,7 +41,6 @@ try {
         $ids = array_values(array_filter($ids, static fn($id) => $id > 0));
         $tags = $ids !== [] ? AssetTag::findByIds($ids) : [];
 
-        // Drop any selected tags outside the allowed zone
         if ($filterZone !== '') {
             $prefix = 'RO-' . AssetTag::zoneToTagCode($filterZone) . '-';
             $tags = array_values(array_filter($tags, static function ($t) use ($prefix) {

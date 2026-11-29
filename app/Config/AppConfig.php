@@ -27,12 +27,22 @@ class AppConfig {
     public const ROLE_TECHNICIAN = 'technician';
     public const ROLE_VIEWER = 'viewer';
 
-    /** @return list<array{value:string,label:string}> */
+    /**
+     * Roles from Access master (system + custom).
+     * @return list<array{value:string,label:string,is_system?:bool}>
+     */
     public static function getUserRoles(): array {
+        if (class_exists(\App\Models\RoleMaster::class)) {
+            try {
+                return \App\Models\RoleMaster::getUserRoles();
+            } catch (\Throwable $e) {
+                // fall through
+            }
+        }
         return [
-            ['value' => self::ROLE_SUPER_ADMIN, 'label' => 'Super Admin — Full access'],
-            ['value' => self::ROLE_TECHNICIAN, 'label' => 'Technician — Field scan / register'],
-            ['value' => self::ROLE_VIEWER, 'label' => 'Viewer — View only'],
+            ['value' => self::ROLE_SUPER_ADMIN, 'label' => 'Super Admin', 'is_system' => true],
+            ['value' => self::ROLE_TECHNICIAN, 'label' => 'Technician', 'is_system' => true],
+            ['value' => self::ROLE_VIEWER, 'label' => 'Viewer', 'is_system' => true],
         ];
     }
 

@@ -10,6 +10,7 @@ use App\Services\AuthService;
 use App\Services\ElixiaVtsService;
 
 AuthService::requireLogin();
+AuthService::requireFeature('menu_tracking_view');
 
 $pageTitle = 'Live freezer tracking';
 $search = trim((string)($_GET['q'] ?? ''));
@@ -19,26 +20,36 @@ if (!in_array($statusFilter, ['all', 'active', 'inactive'], true)) {
 }
 $forceRefresh = !empty($_GET['refresh']);
 $viewId = trim((string)($_GET['vid'] ?? ''));
+// List + detail both avoid blocking PHP on full warehouse pull (lazy / single lookup).
 $lazyList = ($viewId === '');
+$lazyDetail = ($viewId !== '');
 
 $apiOk = false;
 $apiError = null;
 $fromCache = false;
 $devices = [];
 $totalApi = 0;
+$selected = null;
 
 if (!AppConfig::ELIXIA_VTS_ENABLED) {
     $apiError = 'Elixia VTS is disabled in config.';
-} elseif (!$lazyList) {
-    // Detail view still resolves on server; list view lazy-loads via API.
-    $result = ElixiaVtsService::fetchWarehouseList($forceRefresh);
-    $apiOk = !empty($result['ok']);
-    $apiError = $result['error'] ?? null;
-    $fromCache = !empty($result['from_cache']);
-    $devices = is_array($result['devices'] ?? null) ? $result['devices'] : [];
-    $totalApi = (int)($result['total'] ?? count($devices));
+} elseif ($lazyDetail) {
+    // Fast path: one-device lookup (search API + cache). Full list stays client-side.
+    $apiOk = true;
+    try {
+        $match = ElixiaVtsService::findByUniqueFreezerId($viewId, $forceRefresh);
+        $apiOk = !empty($match['ok']);
+        $apiError = $match['error'] ?? null;
+        if (!empty($match['found']) && is_array($match['device'] ?? null)) {
+            $selected = $match['device'];
+        }
+    } catch (Throwable $e) {
+        \App\Services\AppLogger::exception($e, 'live_tracking.detail');
+        $apiOk = false;
+        $apiError = 'Could not load device details.';
+    }
 } else {
-    $apiOk = true; // shell only; rows come from JS
+    $apiOk = true; // list shell only; rows come from JS
 }
 
 $isActiveDevice = static function (array $d): bool {
@@ -134,61 +145,6 @@ try {
 
 $activeCount = 0;
 $inactiveCount = 0;
-foreach ($devices as $d) {
-    if ($isActiveDevice($d)) {
-        $activeCount++;
-    } else {
-        $inactiveCount++;
-    }
-}
-
-// Resolve detail device (before search filter, from full API list)
-$selected = null;
-if ($viewId !== '' && $apiOk) {
-    foreach ($devices as $d) {
-        $vid = (string)($d['vehicleid'] ?? '');
-        $vehNorm = ElixiaVtsService::normalizeId((string)($d['vehicleno'] ?? ''));
-        if ($vid === $viewId || $vehNorm === ElixiaVtsService::normalizeId($viewId)) {
-            $selected = $d;
-            break;
-        }
-    }
-    if (!$selected) {
-        $match = ElixiaVtsService::findByUniqueFreezerId($viewId, false);
-        if (!empty($match['found']) && is_array($match['device'] ?? null)) {
-            $selected = $match['device'];
-        }
-    }
-}
-
-if ($search !== '') {
-    $qNorm = ElixiaVtsService::normalizeId($search);
-    $qLower = strtolower($search);
-    $devices = array_values(array_filter($devices, static function (array $d) use ($qNorm, $qLower): bool {
-        $blob = strtolower(implode(' ', [
-            (string)($d['vehicleno'] ?? ''),
-            (string)($d['unitno'] ?? ''),
-            (string)($d['status'] ?? ''),
-            (string)($d['location'] ?? ''),
-            (string)($d['drivername'] ?? ''),
-            (string)($d['groupname'] ?? ''),
-            (string)($d['kind'] ?? ''),
-        ]));
-        if ($qLower !== '' && str_contains($blob, $qLower)) {
-            return true;
-        }
-        $vehNorm = ElixiaVtsService::normalizeId((string)($d['vehicleno'] ?? ''));
-        return $qNorm !== '' && str_contains($vehNorm, $qNorm);
-    }));
-}
-
-if ($statusFilter === 'active') {
-    $devices = array_values(array_filter($devices, $isActiveDevice));
-} elseif ($statusFilter === 'inactive') {
-    $devices = array_values(array_filter($devices, static function (array $d) use ($isActiveDevice): bool {
-        return !$isActiveDevice($d);
-    }));
-}
 
 $listQuery = static function (array $extra = []) use ($search, $statusFilter): string {
     $params = [
@@ -217,11 +173,12 @@ if ($selected):
     $active = $isActiveDevice($selected);
     $lat = $selected['lat'] ?? null;
     $lng = $selected['lng'] ?? null;
-    $hasCoords = $lat !== null && $lng !== null;
-    $mapsUrl = $hasCoords
-        ? ('https://maps.google.com/?q=' . rawurlencode($lat . ',' . $lng))
-        : '';
-    $short = trim((string)($selected['shorturl'] ?? ''));
+    $mapsUrl = trim((string)($selected['maps_url'] ?? ''));
+    if ($mapsUrl === '') {
+        $mapsUrl = ElixiaVtsService::mapsUrl($lat, $lng);
+    }
+    $hasCoords = $mapsUrl !== '';
+    $short = ElixiaVtsService::sanitizeShortUrl((string)($selected['shorturl'] ?? ''));
     $backHref = 'live_freezer_tracking.php' . $listQuery();
 ?>
 <div class="page-toolbar" style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;justify-content:space-between;margin-bottom:1rem;">
@@ -406,6 +363,29 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 <?php endif; ?>
 
+<?php elseif ($lazyDetail): ?>
+<?php
+    $backHref = 'live_freezer_tracking.php' . $listQuery();
+?>
+<div class="page-toolbar" style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;justify-content:space-between;margin-bottom:1rem;">
+    <a href="<?= htmlspecialchars($backHref) ?>" class="btn btn-sm btn-outline">← Back to list</a>
+</div>
+<div class="card">
+    <div class="card-body">
+        <?php if ($apiError): ?>
+            <div class="alert alert-danger"><?= htmlspecialchars($apiError) ?></div>
+        <?php else: ?>
+            <div class="sp-lazy-loading" role="status">
+                <div class="sp-lazy-spinner" aria-hidden="true"></div>
+                <p>No matching Freezer / Vehicle no. in Elixia for <code><?= htmlspecialchars($viewId) ?></code>.</p>
+            </div>
+        <?php endif; ?>
+        <p style="margin-top:1rem;">
+            <a href="<?= htmlspecialchars($backHref) ?>" class="btn btn-primary btn-sm">Back to live list</a>
+        </p>
+    </div>
+</div>
+
 <?php else: ?>
 <div class="card sp-history-card">
     <div class="card-header sp-history-header">
@@ -437,7 +417,7 @@ document.addEventListener('DOMContentLoaded', function () {
          data-status="<?= htmlspecialchars($statusFilter) ?>"
          data-enabled="<?= AppConfig::ELIXIA_VTS_ENABLED ? '1' : '0' ?>"
          data-auto-refresh="<?= $forceRefresh ? '1' : '0' ?>">
-        <?php if ($apiError && !$lazyList): ?>
+        <?php if ($apiError): ?>
             <div class="alert alert-danger" style="margin-bottom:1rem;"><?= htmlspecialchars($apiError) ?></div>
         <?php endif; ?>
 
@@ -599,10 +579,14 @@ document.addEventListener('DOMContentLoaded', function () {
             var local = localMap[norm] || null;
             var lat = d.lat;
             var lng = d.lng;
-            var hasCoords = lat !== null && lat !== undefined && lng !== null && lng !== undefined && lat !== '' && lng !== '';
-            var maps = hasCoords ? ('https://maps.google.com/?q=' + encodeURIComponent(String(lat) + ',' + String(lng))) : '';
+            var maps = (d.maps_url && String(d.maps_url).trim()) ? String(d.maps_url).trim() : '';
+            if (!maps && lat !== null && lat !== undefined && lng !== null && lng !== undefined && lat !== '' && lng !== '') {
+                maps = 'https://www.google.com/maps?q=' + encodeURIComponent(Number(lat).toFixed(6) + ',' + Number(lng).toFixed(6));
+            }
+            var hasCoords = !!maps;
             var active = !!d.active;
-            var vid = String(d.vehicleid || norm);
+            // Prefer vehicleno so detail can use fast single-device lookup (not full warehouse)
+            var vid = veh || String(d.vehicleid || norm);
             var detailHref = 'live_freezer_tracking.php' + listQuery({ vid: vid });
             var rowCls = active ? 'excel-row-install' : (local ? 'excel-row-current' : '');
             html += '<tr class="' + esc(rowCls) + ' live-track-row" data-href="' + esc(detailHref) + '" style="cursor:pointer;">';

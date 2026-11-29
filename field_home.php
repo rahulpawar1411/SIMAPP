@@ -1,23 +1,42 @@
 <?php
+/**
+ * Technician Home (field).
+ *
+ * Shows: greeting, KPI cards (installs / AMC due / unused QR / scan), My tasks, AMC list.
+ * Nav gated by Access master chip menu_home_view (see User::accessFeatureDefs).
+ *
+ * Related:
+ * @see tasks.php                 Admin assigns store + SIM targets
+ * @see app/Models/FieldTask.php  openForUser() progress
+ * @see app/Models/AssetTag.php   getStats($zone) → unused QR KPI
+ * @see blank_qr.php              QR inventory (link from unused KPI)
+ * @see includes/header.php       Sidebar Home link
+ * @see includes/footer.php       Mobile bottom-nav Home tab
+ */
 require_once __DIR__ . '/vendor/autoload.php';
 
 use App\Services\AuthService;
 use App\Config\AppConfig;
 use App\Models\Freezer;
 use App\Models\FreezerLifecycle;
-use App\Models\AppNotification;
+use App\Models\FieldTask;
+use App\Models\AssetTag;
 use App\Services\KycScanGate;
 
 AuthService::requireLogin();
 $currentUser = AuthService::currentUser();
 $isTech = (($currentUser['role'] ?? '') === AppConfig::ROLE_TECHNICIAN);
-// Home is technician-only
+// Home is technician-only (admins → dashboard)
 if (!$isTech) {
     if (($currentUser['role'] ?? '') === AppConfig::ROLE_SUPER_ADMIN) {
         header('Location: index.php');
     } else {
         header('Location: profiles.php');
     }
+    exit;
+}
+if (!AuthService::canFeature('menu_home_view')) {
+    header('Location: profiles.php');
     exit;
 }
 $uid = (int)($currentUser['id'] ?? 0);
@@ -42,29 +61,6 @@ try {
     $myInstallCount = 0;
 }
 
-$myEditRequests = [];
-$myEditUnlocks = [];
-$myEditPendingCount = 0;
-if ($uid > 0) {
-    try {
-        AppNotification::expireStalePendingEdits(7);
-        $myEditUnlocks = AppNotification::listActiveEditUnlocks($uid, 8);
-        $myEditRequests = AppNotification::listMyEditRequests($uid, 12);
-        foreach ($myEditRequests as $req) {
-            if (($req['status'] ?? '') === 'pending') {
-                $myEditPendingCount++;
-            }
-        }
-    } catch (Throwable $e) {
-        \App\Services\AppLogger::exception($e, 'field_home.edit_requests');
-        $myEditRequests = [];
-        $myEditUnlocks = [];
-        $myEditPendingCount = 0;
-    }
-}
-
-$hasEditUnlockAlert = count($myEditUnlocks) > 0;
-
 $amcDueCount = 0;
 $amcDueList = [];
 $amcGapMonths = (int)FreezerLifecycle::KYC_GAP_MONTHS;
@@ -79,6 +75,30 @@ try {
 } catch (Throwable $e) {
     \App\Services\AppLogger::exception($e, 'field_home.amc_due');
 }
+
+$myTasks = [];
+try {
+    FieldTask::ensureTable();
+    $myTasks = FieldTask::openForUser($uid);
+} catch (Throwable $e) {
+    \App\Services\AppLogger::exception($e, 'field_home.tasks');
+    $myTasks = [];
+}
+
+// Unused blank QR tags for technician zone (all zones if unscoped)
+$unusedQrCount = 0;
+try {
+    AssetTag::ensureTable();
+    $qrZone = strtoupper(trim((string)($areaScope['zone'] ?? '')));
+    $qrStats = AssetTag::getStats($qrZone);
+    $unusedQrCount = (int)($qrStats['unused'] ?? 0);
+} catch (Throwable $e) {
+    \App\Services\AppLogger::exception($e, 'field_home.unused_qr');
+    $unusedQrCount = 0;
+}
+$unusedQrHref = AuthService::canFeature('menu_qr_view') || AuthService::canFeature('menu_qr_create')
+    ? ('blank_qr.php' . ($areaScope['zone'] !== '' ? ('?zone=' . urlencode($areaScope['zone']) . '&status=unused') : '?status=unused'))
+    : 'qr_scanner.php';
 
 $hour = (int)date('G');
 $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
@@ -110,11 +130,54 @@ require_once __DIR__ . '/includes/header.php';
             <span class="mapp-kpi-label">AMC due</span>
             <strong><?= number_format($amcDueCount) ?></strong>
         </a>
+        <a class="mapp-kpi-card" href="<?= htmlspecialchars($unusedQrHref) ?>">
+            <span class="mapp-kpi-label">Unused QR<?= $areaScope['zone'] !== '' ? ' · ' . htmlspecialchars($areaScope['zone']) : '' ?></span>
+            <strong><?= number_format($unusedQrCount) ?></strong>
+        </a>
         <a class="mapp-kpi-card" href="qr_scanner.php">
             <span class="mapp-kpi-label">Add new</span>
             <strong>Scan</strong>
         </a>
     </div>
+
+    <?php if ($myTasks): ?>
+    <section class="mapp-edit-req-card mapp-tasks-card" id="my-tasks" aria-label="My tasks">
+        <div class="mapp-edit-req-head">
+            <h2>My tasks</h2>
+            <span class="badge badge-primary"><?= count($myTasks) ?></span>
+        </div>
+        <p class="mapp-task-hint">Your target: store profile + freezer SIM. Counts update here as you complete work.</p>
+        <ul class="mapp-task-list">
+            <?php foreach ($myTasks as $task): ?>
+                <?php
+                $tp = $task['progress'] ?? [];
+                $zoneLbl = ucfirst(strtolower((string)($task['zone'] ?? '')));
+                $stDone = (int)($tp['stores_done'] ?? 0);
+                $stTarget = (int)($task['store_target'] ?? 0);
+                $fzDone = (int)($tp['freezers_done'] ?? 0);
+                $fzTarget = (int)($task['freezer_target'] ?? 0);
+                ?>
+                <li class="mapp-task-item">
+                    <div class="mapp-task-top">
+                        <strong><?= htmlspecialchars($zoneLbl) ?> · Profile + SIM</strong>
+                    </div>
+                    <div class="mapp-task-meta">
+                        <?php if ($stTarget > 0): ?>
+                            <span>Stores <strong><?= $stDone ?>/<?= $stTarget ?></strong></span>
+                        <?php endif; ?>
+                        <?php if ($fzTarget > 0): ?>
+                            <span>SIM <strong><?= $fzDone ?>/<?= $fzTarget ?></strong></span>
+                        <?php endif; ?>
+                    </div>
+                    <?php if (!empty($task['notes'])): ?>
+                        <p class="mapp-task-note"><?= htmlspecialchars((string)$task['notes']) ?></p>
+                    <?php endif; ?>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+        <a href="qr_scanner.php" class="btn btn-primary mapp-btn" style="margin-top:0.75rem;width:100%;">Scan QR — profile + SIM</a>
+    </section>
+    <?php endif; ?>
 
     <?php if ($amcDueCount > 0): ?>
     <a href="profiles.php?kyc=pending" class="mapp-kyc-alert">
@@ -159,115 +222,6 @@ require_once __DIR__ . '/includes/header.php';
     </section>
     <?php endif; ?>
     <?php endif; ?>
-
-    <?php if ($hasEditUnlockAlert):
-        $firstUnlock = $myEditUnlocks[0];
-        $unlockFid = (int)($firstUnlock['freezer_id'] ?? 0);
-        $unlockTag = (string)($firstUnlock['unique_freezer_id'] ?? ('#' . $unlockFid));
-        ?>
-    <a href="profile_edit.php?id=<?= $unlockFid ?>" class="mapp-kyc-alert mapp-edit-unlock-alert">
-        <span class="mapp-alert-dot mapp-alert-dot-ok" aria-hidden="true"></span>
-        <div>
-            <strong>Edit approved</strong>
-            <span>
-                <?= htmlspecialchars($unlockTag) ?> ready to edit
-                <?php if (count($myEditUnlocks) > 1): ?>
-                    · +<?= count($myEditUnlocks) - 1 ?> more
-                <?php endif; ?>
-                (1 save / 24h)
-            </span>
-        </div>
-        <span class="mapp-banner-cta">Edit now</span>
-    </a>
-    <?php endif; ?>
-
-    <?php
-    $latestReject = null;
-    foreach ($myEditRequests as $req) {
-        if (strtolower((string)($req['status'] ?? '')) !== 'rejected') {
-            continue;
-        }
-        $when = strtotime((string)($req['reviewed_at'] ?? $req['created_at'] ?? ''));
-        if ($when && (time() - $when) <= 3 * 86400) {
-            $latestReject = $req;
-            break;
-        }
-    }
-    if (!$hasEditUnlockAlert && $latestReject):
-        $rejFid = (int)($latestReject['freezer_id'] ?? 0);
-        $rejTag = (string)($latestReject['unique_freezer_id'] ?? ('#' . $rejFid));
-        $rejNote = trim((string)($latestReject['review_notes'] ?? ''));
-        ?>
-    <a href="profile_view.php?id=<?= $rejFid ?>" class="mapp-kyc-alert">
-        <span class="mapp-alert-dot" aria-hidden="true"></span>
-        <div>
-            <strong>Edit rejected</strong>
-            <span>
-                <?= htmlspecialchars($rejTag) ?>
-                <?php if ($rejNote !== '' && stripos($rejNote, 'auto-expired') === false): ?>
-                    · <?= htmlspecialchars(mb_substr($rejNote, 0, 80)) ?>
-                <?php elseif (stripos($rejNote, 'auto-expired') !== false): ?>
-                    · request expired (7 days)
-                <?php else: ?>
-                    · send a new remark if still needed
-                <?php endif; ?>
-            </span>
-        </div>
-        <span class="mapp-banner-cta">Open</span>
-    </a>
-    <?php endif; ?>
-
-    <section class="mapp-edit-req-card" aria-label="My edit requests">
-        <div class="mapp-edit-req-head">
-            <h2>My edit requests</h2>
-            <?php if ($myEditPendingCount > 0): ?>
-                <span class="badge badge-warning"><?= (int)$myEditPendingCount ?> pending</span>
-            <?php elseif ($hasEditUnlockAlert): ?>
-                <span class="badge badge-success"><?= count($myEditUnlocks) ?> approved</span>
-            <?php else: ?>
-                <span class="badge badge-secondary">None open</span>
-            <?php endif; ?>
-        </div>
-        <?php if (empty($myEditRequests)): ?>
-            <p class="mapp-edit-req-empty">No edit requests yet. Open a profile → Request edit → send remark.</p>
-        <?php else: ?>
-            <ul class="mapp-edit-req-list">
-                <?php foreach ($myEditRequests as $req):
-                    $st = strtolower((string)($req['status'] ?? ''));
-                    $fid = (int)($req['freezer_id'] ?? 0);
-                    $tag = (string)($req['unique_freezer_id'] ?? ('#' . $fid));
-                    $store = (string)($req['profile_store_name'] ?? '');
-                    $payload = AppNotification::decodePayload($req);
-                    $isUnlocked = $st === 'approved'
-                        && !empty($payload['unlocked'])
-                        && empty($payload['consumed']);
-                    $unlockedAt = strtotime((string)($payload['unlocked_at'] ?? $req['reviewed_at'] ?? ''));
-                    if ($isUnlocked && $unlockedAt && (time() - $unlockedAt) > 86400) {
-                        $isUnlocked = false;
-                    }
-                    $href = $isUnlocked
-                        ? ('profile_edit.php?id=' . $fid)
-                        : ('profile_view.php?id=' . $fid);
-                    $badgeClass = $st === 'pending' ? 'badge-warning' : ($st === 'approved' ? 'badge-success' : 'badge-danger');
-                    $badgeLabel = $isUnlocked ? 'Ready to edit' : ucfirst($st !== '' ? $st : '—');
-                    if ($st === 'approved' && !$isUnlocked) {
-                        $badgeLabel = !empty($payload['consumed']) ? 'Used' : 'Expired';
-                        $badgeClass = 'badge-secondary';
-                    }
-                    ?>
-                    <li>
-                        <a href="<?= htmlspecialchars($href) ?>">
-                            <div class="mapp-edit-req-main">
-                                <strong><?= htmlspecialchars($tag) ?></strong>
-                                <span><?= htmlspecialchars($store !== '' ? $store : '—') ?></span>
-                            </div>
-                            <span class="badge badge-sm <?= $badgeClass ?>"><?= htmlspecialchars($badgeLabel) ?></span>
-                        </a>
-                    </li>
-                <?php endforeach; ?>
-            </ul>
-        <?php endif; ?>
-    </section>
 
     <div class="mapp-actions mapp-actions-row">
         <a href="qr_scanner.php" class="btn btn-primary mapp-btn">Scan QR — fill data</a>

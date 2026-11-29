@@ -80,9 +80,7 @@ $checks['elixia_config'] = [
     'userkey_set' => trim((string)AppConfig::ELIXIA_VTS_USERKEY) !== '',
     'curl' => function_exists('curl_init'),
 ];
-if (!$configOk) {
-    $ok = false;
-}
+// Elixia is optional for overall HTTP health — app can run without VTS
 
 if ($configOk) {
     $apiStart = microtime(true);
@@ -98,11 +96,7 @@ if ($configOk) {
             'total_reported' => isset($probe['total']) ? (int)$probe['total'] : null,
             'error' => $apiOk ? null : (string)($probe['error'] ?? 'Elixia Status not OK'),
         ];
-        if (!$apiOk) {
-            $ok = false;
-        }
     } catch (Throwable $e) {
-        $ok = false;
         $checks['elixia_api'] = [
             'ok' => false,
             'latency_ms' => (int)round((microtime(true) - $apiStart) * 1000),
@@ -120,17 +114,62 @@ if ($configOk) {
 }
 
 $cacheFile = AppConfig::ELIXIA_VTS_CACHE_FILE;
+$cacheTtl = (int)AppConfig::ELIXIA_VTS_CACHE_SECONDS;
 $cacheInfo = [
+    'ok' => true, // informational — stale cache is a warning, not critical
     'exists' => is_file($cacheFile),
     'age_seconds' => null,
+    'ttl_seconds' => $cacheTtl,
     'within_ttl' => false,
 ];
 if (is_file($cacheFile)) {
     $age = max(0, time() - (int)filemtime($cacheFile));
     $cacheInfo['age_seconds'] = $age;
-    $cacheInfo['within_ttl'] = $age < (int)AppConfig::ELIXIA_VTS_CACHE_SECONDS;
+    $cacheInfo['within_ttl'] = $age < $cacheTtl;
 }
 $checks['elixia_cache'] = $cacheInfo;
+
+// ── Issues / warnings (human-readable) ───────────────
+$issues = [];
+$warnings = [];
+
+if (empty($checks['php']['ok'])) {
+    $missing = [];
+    foreach (($checks['php']['extensions'] ?? []) as $name => $on) {
+        if (!$on) {
+            $missing[] = $name;
+        }
+    }
+    $issues[] = 'PHP extensions missing: ' . ($missing !== [] ? implode(', ', $missing) : 'unknown');
+}
+if (empty($checks['database']['ok'])) {
+    $issues[] = 'Database unreachable';
+}
+if (empty($checks['uploads']['ok'])) {
+    $issues[] = empty($checks['uploads']['path_exists'])
+        ? 'Uploads directory missing'
+        : 'Uploads directory not writable';
+}
+if (empty($checks['elixia_config']['ok'])) {
+    $warnings[] = (string)($checks['elixia_api']['error'] ?? 'Elixia config incomplete (optional)');
+} elseif (empty($checks['elixia_api']['ok']) && empty($checks['elixia_api']['skipped'])) {
+    $warnings[] = 'Elixia API: ' . (string)($checks['elixia_api']['error'] ?? 'request failed');
+} elseif (!empty($checks['elixia_api']['skipped'])) {
+    $warnings[] = 'Elixia API skipped: ' . (string)($checks['elixia_api']['error'] ?? 'not configured');
+}
+
+if (empty($cacheInfo['exists'])) {
+    $warnings[] = 'Elixia warehouse cache file not created yet (first live fetch will create it)';
+} elseif (empty($cacheInfo['within_ttl'])) {
+    $age = (int)($cacheInfo['age_seconds'] ?? 0);
+    $warnings[] = 'Elixia warehouse cache is stale (' . $age . 's old, TTL ' . $cacheTtl . 's) — next tracking load will refresh';
+}
+if (!empty($checks['database']['ok']) && isset($checks['database']['latency_ms']) && (int)$checks['database']['latency_ms'] > 500) {
+    $warnings[] = 'Database latency high: ' . (int)$checks['database']['latency_ms'] . 'ms';
+}
+if (!empty($checks['elixia_api']['ok']) && isset($checks['elixia_api']['latency_ms']) && (int)$checks['elixia_api']['latency_ms'] > 3000) {
+    $warnings[] = 'Elixia API latency high: ' . (int)$checks['elixia_api']['latency_ms'] . 'ms';
+}
 
 // ── Summary ──────────────────────────────────────────
 $summary = [
@@ -144,10 +183,16 @@ echo json_encode([
     'ok' => $ok,
     'status' => $ok ? 'healthy' : 'unhealthy',
     'summary' => $summary,
+    'issues' => $issues,
+    'warnings' => $warnings,
     'service' => 'reeferon',
     'app' => AppConfig::APP_SHORT_NAME,
     'version' => AppConfig::VERSION,
     'time' => gmdate('c'),
     'latency_ms' => (int)round((microtime(true) - $started) * 1000),
     'checks' => $checks,
+    'urls' => [
+        'health' => 'api/health.php',
+        'health_elixia_alias' => 'api/health_elixia.php',
+    ],
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);

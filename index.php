@@ -9,8 +9,8 @@ use App\Models\FreezerLifecycle;
 
 AuthService::requireLogin();
 $currentUser = AuthService::currentUser();
-// Dashboard is Super Admin only — technician → Home, others → Assets
-if (($currentUser['role'] ?? '') !== AppConfig::ROLE_SUPER_ADMIN) {
+// Dashboard — Access master: Dashboard – View
+if (!AuthService::canFeature('menu_dashboard_view') && ($currentUser['role'] ?? '') !== AppConfig::ROLE_SUPER_ADMIN) {
     if (($currentUser['role'] ?? '') === AppConfig::ROLE_TECHNICIAN) {
         header('Location: field_home.php');
     } else {
@@ -176,16 +176,6 @@ require_once __DIR__ . '/includes/header.php';
                 <span class="adash-kpi-meta <?= $amcPendingCount > 0 ? 'down' : 'up' ?>">
                     Alert <?= (int)$amcLeadMonths ?> mo early · every <?= (int)$amcGapMonths ?> mo · <?= number_format((int)($amcStats['done'] ?? 0)) ?> OK
                 </span>
-            </div>
-        </a>
-        <a class="adash-kpi adash-kpi-red" href="notifications.php">
-            <div class="adash-kpi-icon" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            </div>
-            <div class="adash-kpi-body">
-                <span class="adash-kpi-label">Approvals</span>
-                <strong class="adash-kpi-value">Open</strong>
-                <span class="adash-kpi-meta">Edit requests</span>
             </div>
         </a>
     </div>

@@ -3,29 +3,23 @@
 </div>
 
 <?php
+// Mobile bottom nav — Home tab = field_home.php when menu_home_view (technician)
+// @see field_home.php · User::accessFeatureDefs() menu_home_view
 $fieldNavPage = basename($_SERVER['PHP_SELF'] ?? '');
 $fieldUser = \App\Services\AuthService::currentUser();
 $fieldIsTech = $fieldUser && (($fieldUser['role'] ?? '') === \App\Config\AppConfig::ROLE_TECHNICIAN);
 $fieldIsAdmin = $fieldUser && (($fieldUser['role'] ?? '') === \App\Config\AppConfig::ROLE_SUPER_ADMIN);
+$fieldCanHome = $fieldIsTech && \App\Services\AuthService::canFeature('menu_home_view');
 $fieldHomeActive = ($fieldNavPage === 'field_home.php');
 $fieldDashActive = ($fieldNavPage === 'index.php');
 $fieldAssetsActive = in_array($fieldNavPage, ['profiles.php', 'profile_view.php', 'profile_edit.php'], true);
 $fieldScanActive = in_array($fieldNavPage, ['qr_scanner.php', 'profile_add.php', 'tag.php'], true);
-$fieldMoreActive = in_array($fieldNavPage, ['more.php', 'users.php', 'notifications.php', 'admin_logs.php', 'import_export.php', 'blank_qr.php', 'blank_qr_print.php'], true);
-$fieldPendingApprovals = 0;
-if ($fieldIsAdmin) {
-    try {
-        $fieldPendingApprovals = \App\Models\AppNotification::countPendingApprovals();
-    } catch (Throwable $e) {
-        \App\Services\AppLogger::exception($e, 'footer.pending_approvals');
-        $fieldPendingApprovals = 0;
-    }
-}
+$fieldMoreActive = in_array($fieldNavPage, ['more.php', 'users.php', 'access_master.php', 'admin_logs.php', 'import_export.php', 'blank_qr.php', 'blank_qr_print.php', 'tasks.php'], true);
 // 4 tabs (Home/Dash + Assets + Scan + More) or 3 for viewer
-$fieldNavCols = ($fieldIsTech || $fieldIsAdmin) ? 4 : 3;
+$fieldNavCols = ($fieldCanHome || $fieldIsAdmin) ? 4 : 3;
 ?>
 <nav class="field-bottom-nav field-nav-cols-<?= (int)$fieldNavCols ?> no-print" aria-label="Mobile navigation">
-    <?php if ($fieldIsTech): ?>
+    <?php if ($fieldCanHome): ?>
     <a href="field_home.php" class="<?= $fieldHomeActive ? 'active' : '' ?>">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
@@ -58,14 +52,11 @@ $fieldNavCols = ($fieldIsTech || $fieldIsAdmin) ? 4 : 3;
         </span>
         <span>Scan</span>
     </a>
-    <a href="more.php" class="<?= $fieldMoreActive ? 'active' : '' ?>" style="position:relative;">
+    <a href="more.php" class="<?= $fieldMoreActive ? 'active' : '' ?>">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>
         </svg>
         <span>More</span>
-        <?php if ($fieldPendingApprovals > 0): ?>
-            <span class="nav-notif-dot" aria-label="<?= (int)$fieldPendingApprovals ?> pending"></span>
-        <?php endif; ?>
     </a>
 </nav>
 
@@ -77,5 +68,6 @@ $fieldNavCols = ($fieldIsTech || $fieldIsAdmin) ? 4 : 3;
 
 <!-- Application Scripts -->
 <script src="assets/js/app.js?v=<?= @filemtime(__DIR__ . '/../assets/js/app.js') ?: time() ?>"></script>
+<script src="assets/js/pwa-install.js?v=<?= @filemtime(__DIR__ . '/../assets/js/pwa-install.js') ?: time() ?>"></script>
 </body>
 </html>

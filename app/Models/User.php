@@ -7,7 +7,7 @@ use PDO;
 
 class User {
 
-    /** Ensure users.role ENUM includes technician / viewer. */
+    /** Ensure users.role is VARCHAR so Access master custom roles can be assigned. */
     public static function ensureRoleColumn(): void {
         static $done = false;
         if ($done) {
@@ -16,7 +16,8 @@ class User {
         $done = true;
         try {
             $pdo = Database::getConnection();
-            $pdo->exec("ALTER TABLE `users` MODIFY COLUMN `role` ENUM('super_admin','technician','viewer') NOT NULL DEFAULT 'super_admin'");
+            // VARCHAR allows custom roles from Access master (not only fixed ENUM)
+            $pdo->exec("ALTER TABLE `users` MODIFY COLUMN `role` VARCHAR(32) NOT NULL DEFAULT 'super_admin'");
         } catch (\Throwable $e) {
             // column already updated or DB unavailable
         }
@@ -61,11 +62,183 @@ class User {
         } catch (\Throwable $e) {
             // column already present or DB unavailable
         }
+        self::ensurePermissionsOverrideColumn();
+    }
+
+    /** 1 = Access master gave this user personal / extra access (not only role default). */
+    public static function ensurePermissionsOverrideColumn(): void {
+        static $done = false;
+        if ($done) {
+            return;
+        }
+        $done = true;
+        try {
+            $pdo = Database::getConnection();
+            $cols = $pdo->query('SHOW COLUMNS FROM `users`')->fetchAll(PDO::FETCH_COLUMN) ?: [];
+            if (!in_array('permissions_override', $cols, true)) {
+                $pdo->exec(
+                    "ALTER TABLE `users` ADD COLUMN `permissions_override` TINYINT(1) NOT NULL DEFAULT 0 AFTER `permissions`"
+                );
+            }
+        } catch (\Throwable $e) {
+            // column already present or DB unavailable
+        }
     }
 
     /** @return list<string> */
     public static function permissionKeys(): array {
         return ['view', 'create', 'update', 'delete'];
+    }
+
+    /**
+     * Access allows chips: every menu × CRUD that applies.
+     * Access master menu×CRUD chips (sidebar / More / bottom nav).
+     * group = view|create|update|delete ; menu = sidebar section key.
+     * Defaults per role: defaultFeaturesForRole(). DB sync: RoleAccess::ensureTable().
+     *
+     * @see access_master.php
+     * @see AuthService::canFeature()
+     * @see includes/header.php
+     * @see field_home.php  menu_home_view
+     * @see tasks.php       menu_tasks_*
+     * @return array<string, array{group:string,menu:string,label:string,hint:string}>
+     */
+    public static function accessFeatureDefs(): array {
+        return [
+            // Home → field_home.php (technician); chip menu_home_view
+            'menu_home_view' => ['group' => 'view', 'menu' => 'Home', 'label' => 'Home – View', 'hint' => 'Technician Home / my tasks'],
+            // Dashboard
+            'menu_dashboard_view' => ['group' => 'view', 'menu' => 'Dashboard', 'label' => 'Dashboard – View', 'hint' => 'Admin dashboard'],
+            // Freezer Assets
+            'menu_assets_view' => ['group' => 'view', 'menu' => 'Freezer Assets', 'label' => 'Freezer Assets – View', 'hint' => 'List + open profile'],
+            'menu_assets_create' => ['group' => 'create', 'menu' => 'Freezer Assets', 'label' => 'Freezer Assets – Create', 'hint' => 'Register new freezer / store'],
+            'menu_assets_update' => ['group' => 'update', 'menu' => 'Freezer Assets', 'label' => 'Freezer Assets – Update', 'hint' => 'Edit profile / KYC'],
+            'menu_assets_delete' => ['group' => 'delete', 'menu' => 'Freezer Assets', 'label' => 'Freezer Assets – Delete', 'hint' => 'Delete profile'],
+            // Live tracking — technician default OFF (RoleAccess migrate); enable via Access master
+            'menu_tracking_view' => ['group' => 'view', 'menu' => 'Live tracking', 'label' => 'Live tracking – View', 'hint' => 'Elixia / SIM map'],
+            // Scan QR
+            'menu_scan_view' => ['group' => 'view', 'menu' => 'Scan QR', 'label' => 'Scan QR – View', 'hint' => 'Open scanner'],
+            'menu_scan_create' => ['group' => 'create', 'menu' => 'Scan QR', 'label' => 'Scan QR – Create', 'hint' => 'Scan blank → register'],
+            // QR Management → blank_qr.php
+            'menu_qr_view' => ['group' => 'view', 'menu' => 'QR Management', 'label' => 'QR Management – View', 'hint' => 'Blank QR list / print'],
+            'menu_qr_create' => ['group' => 'create', 'menu' => 'QR Management', 'label' => 'QR Management – Create', 'hint' => 'Generate blank QR batch'],
+            // Tasks admin → tasks.php (technician sees targets on Home only)
+            'menu_tasks_view' => ['group' => 'view', 'menu' => 'Tasks', 'label' => 'Tasks – View', 'hint' => 'See allocation list'],
+            'menu_tasks_create' => ['group' => 'create', 'menu' => 'Tasks', 'label' => 'Tasks – Create', 'hint' => 'Assign store + SIM targets'],
+            'menu_tasks_update' => ['group' => 'update', 'menu' => 'Tasks', 'label' => 'Tasks – Update', 'hint' => 'Edit counts / done / cancel'],
+            // AMC
+            'menu_amc_update' => ['group' => 'update', 'menu' => 'AMC', 'label' => 'AMC – Update', 'hint' => 'Do AMC on store'],
+            // Reports
+            'menu_reports_view' => ['group' => 'view', 'menu' => 'Import / Export', 'label' => 'Import / Export – View', 'hint' => 'CSV import & data export'],
+            // Manage Users
+            'menu_users_view' => ['group' => 'view', 'menu' => 'Manage Users', 'label' => 'Manage Users – View', 'hint' => 'User directory'],
+            'menu_users_create' => ['group' => 'create', 'menu' => 'Manage Users', 'label' => 'Manage Users – Create', 'hint' => 'Add user'],
+            'menu_users_update' => ['group' => 'update', 'menu' => 'Manage Users', 'label' => 'Manage Users – Update', 'hint' => 'Edit / on-off'],
+            'menu_users_delete' => ['group' => 'delete', 'menu' => 'Manage Users', 'label' => 'Manage Users – Delete', 'hint' => 'Delete user'],
+            // Access master
+            'menu_access_view' => ['group' => 'view', 'menu' => 'Access master', 'label' => 'Access master – View', 'hint' => 'Open access page'],
+            'menu_access_update' => ['group' => 'update', 'menu' => 'Access master', 'label' => 'Access master – Update', 'hint' => 'Change role access'],
+            // Logs
+            'menu_logs_view' => ['group' => 'view', 'menu' => 'Logs', 'label' => 'Logs – View', 'hint' => 'Admin logs'],
+        ];
+    }
+
+    /** @return list<string> */
+    public static function accessFeatureKeys(): array {
+        return array_keys(self::accessFeatureDefs());
+    }
+
+    /**
+     * Menu section order for Access allows UI.
+     * @return list<string>
+     */
+    public static function accessMenuOrder(): array {
+        return [
+            'Home',
+            'Dashboard',
+            'Freezer Assets',
+            'Live tracking',
+            'Scan QR',
+            'QR Management',
+            'Tasks',
+            'AMC',
+            'Import / Export',
+            'Manage Users',
+            'Access master',
+            'Logs',
+        ];
+    }
+
+    /** Map old Access master keys → new menu×CRUD keys. */
+    private static function legacyFeatureMap(): array {
+        return [
+            'assets' => 'menu_assets_view',
+            'tracking' => 'menu_tracking_view',
+            'qr_print' => 'menu_qr_view',
+            'register' => 'menu_assets_create',
+            'blank_qr' => 'menu_qr_create',
+            'edit_profile' => 'menu_assets_update',
+            'amc' => 'menu_amc_update',
+            'delete_profile' => 'menu_assets_delete',
+        ];
+    }
+
+    /**
+     * Default Access chips per role (seeded into role_access / new users).
+     * Technician: Home ON, Live tracking OFF, Tasks OFF (see targets on field_home).
+     *
+     * @see RoleAccess::ensureTechnicianDefaultAccess()
+     * @return array<string,bool>
+     */
+    public static function defaultFeaturesForRole(string $role): array {
+        $crud = self::defaultPermissionsForRole($role);
+        $out = [];
+        foreach (self::accessFeatureDefs() as $key => $def) {
+            $out[$key] = !empty($crud[$def['group']]);
+        }
+        // Non–super-admin: admin menus off by default
+        if ($role !== AppConfig::ROLE_SUPER_ADMIN) {
+            foreach ([
+                'menu_dashboard_view',
+                'menu_reports_view',
+                'menu_users_view', 'menu_users_create', 'menu_users_update', 'menu_users_delete',
+                'menu_access_view', 'menu_access_update',
+                'menu_logs_view',
+                'menu_tasks_view', 'menu_tasks_create', 'menu_tasks_update',
+            ] as $adminKey) {
+                $out[$adminKey] = false;
+            }
+        }
+        if ($role === AppConfig::ROLE_VIEWER) {
+            foreach (self::accessFeatureDefs() as $key => $def) {
+                $out[$key] = ($def['group'] === 'view') && !empty($out[$key]);
+            }
+            $out['menu_assets_view'] = true;
+            $out['menu_tracking_view'] = true;
+            $out['menu_scan_view'] = true;
+        }
+        if ($role === AppConfig::ROLE_TECHNICIAN) {
+            // Field defaults — these stay checked in Access master
+            foreach (array_keys($out) as $key) {
+                $out[$key] = false;
+            }
+            $out['menu_home_view'] = true;
+            $out['menu_assets_view'] = true;
+            $out['menu_assets_create'] = true;
+            $out['menu_assets_update'] = true;
+            $out['menu_assets_delete'] = false;
+            $out['menu_tracking_view'] = false; // can enable via Access master
+            $out['menu_scan_view'] = true;
+            $out['menu_scan_create'] = true;
+            $out['menu_qr_view'] = true;
+            $out['menu_qr_create'] = true;
+            $out['menu_amc_update'] = true;
+            // Task assign is admin-only; technician sees own targets on Home
+            $out['menu_tasks_view'] = false;
+            $out['menu_tasks_create'] = false;
+            $out['menu_tasks_update'] = false;
+        }
+        return $out;
     }
 
     /**
@@ -82,20 +255,47 @@ class User {
         if ($role === AppConfig::ROLE_VIEWER) {
             return ['view' => true, 'create' => false, 'update' => false, 'delete' => false];
         }
-        // technician
-        return ['view' => true, 'create' => true, 'update' => true, 'delete' => false];
+        if ($role === AppConfig::ROLE_TECHNICIAN) {
+            return ['view' => true, 'create' => true, 'update' => true, 'delete' => false];
+        }
+        // Custom roles: start view-only (Access master can expand)
+        return ['view' => true, 'create' => false, 'update' => false, 'delete' => false];
+    }
+
+    private static function truthy($v): bool {
+        return ($v === true || $v === 1 || $v === '1' || $v === 'on' || $v === 'yes');
+    }
+
+    /**
+     * Build CRUD + feature flags from POST (Access master checkboxes).
+     * @param array<string,mixed> $post
+     * @return array{view:bool,create:bool,update:bool,delete:bool,features:array<string,bool>}
+     */
+    public static function permissionsFromPost(array $post, string $role = AppConfig::ROLE_TECHNICIAN): array {
+        // Access master always posts perm_access_matrix=1 — unread feat boxes = off
+        if (!empty($post['perm_access_matrix'])) {
+            $features = [];
+            foreach (self::accessFeatureKeys() as $key) {
+                $features[$key] = self::truthy($post['perm_feat_' . $key] ?? null);
+            }
+            return self::normalizePermissions(['features' => $features], $role);
+        }
+        return self::normalizePermissions([
+            'view' => !empty($post['perm_view']),
+            'create' => !empty($post['perm_create']),
+            'update' => !empty($post['perm_update']),
+            'delete' => !empty($post['perm_delete']),
+        ], $role);
     }
 
     /**
      * Normalize posted / stored permissions.
      * @param array<string,mixed>|string|null $raw
-     * @return array{view:bool,create:bool,update:bool,delete:bool}
+     * @return array{view:bool,create:bool,update:bool,delete:bool,features:array<string,bool>}
      */
     public static function normalizePermissions($raw, string $role = AppConfig::ROLE_TECHNICIAN): array {
         $defaults = self::defaultPermissionsForRole($role);
-        if ($role === AppConfig::ROLE_SUPER_ADMIN) {
-            return $defaults;
-        }
+        $defaultFeatures = self::defaultFeaturesForRole($role);
         $data = [];
         if (is_string($raw) && trim($raw) !== '') {
             $decoded = json_decode($raw, true);
@@ -105,25 +305,103 @@ class User {
         } elseif (is_array($raw)) {
             $data = $raw;
         } else {
-            return $defaults;
+            return array_merge($defaults, ['features' => $defaultFeatures]);
         }
-        $out = [];
-        foreach (self::permissionKeys() as $key) {
-            if (array_key_exists($key, $data)) {
-                $v = $data[$key];
-                $out[$key] = ($v === true || $v === 1 || $v === '1' || $v === 'on' || $v === 'yes');
-            } else {
-                $out[$key] = (bool)$defaults[$key];
+
+        $featuresIn = [];
+        if (isset($data['features']) && is_array($data['features'])) {
+            $featuresIn = $data['features'];
+        }
+        // Lift legacy keys into new menu×CRUD keys
+        foreach (self::legacyFeatureMap() as $old => $new) {
+            if (!array_key_exists($new, $featuresIn) && array_key_exists($old, $featuresIn)) {
+                $featuresIn[$new] = $featuresIn[$old];
+            }
+            if (!array_key_exists($new, $data) && array_key_exists($old, $data)) {
+                $data[$new] = $data[$old];
             }
         }
-        // At least view so the account can open Assets / Home
+        // Legacy register also implies scan create
+        if (!array_key_exists('menu_scan_create', $featuresIn) && !empty($featuresIn['register'])) {
+            $featuresIn['menu_scan_create'] = true;
+        }
+
+        $hasFeatureKeys = false;
+        foreach (array_merge(self::accessFeatureKeys(), array_keys(self::legacyFeatureMap())) as $fk) {
+            if (array_key_exists($fk, $data) || array_key_exists($fk, $featuresIn)) {
+                $hasFeatureKeys = true;
+                break;
+            }
+        }
+
+        $features = [];
+        if ($hasFeatureKeys) {
+            foreach (self::accessFeatureDefs() as $key => $def) {
+                if (array_key_exists($key, $featuresIn)) {
+                    $features[$key] = self::truthy($featuresIn[$key]);
+                } elseif (array_key_exists($key, $data)) {
+                    $features[$key] = self::truthy($data[$key]);
+                } else {
+                    $group = $def['group'];
+                    if (array_key_exists($group, $data)) {
+                        $features[$key] = self::truthy($data[$group]);
+                    } else {
+                        $features[$key] = (bool)$defaultFeatures[$key];
+                    }
+                }
+            }
+            $out = [
+                'view' => false,
+                'create' => false,
+                'update' => false,
+                'delete' => false,
+                'features' => $features,
+            ];
+            foreach ($features as $fkey => $on) {
+                if (!$on) {
+                    continue;
+                }
+                $g = self::accessFeatureDefs()[$fkey]['group'] ?? '';
+                if ($g !== '' && isset($out[$g])) {
+                    $out[$g] = true;
+                }
+            }
+        } else {
+            $out = [];
+            foreach (self::permissionKeys() as $key) {
+                if (array_key_exists($key, $data)) {
+                    $out[$key] = self::truthy($data[$key]);
+                } else {
+                    $out[$key] = (bool)$defaults[$key];
+                }
+            }
+            $features = [];
+            foreach (self::accessFeatureDefs() as $key => $def) {
+                $features[$key] = !empty($out[$def['group']]);
+            }
+            // Keep admin menus off when expanding from CRUD-only for non–full matrices
+            if (empty($out['create']) && empty($out['update']) && empty($out['delete'])) {
+                foreach ([
+                    'menu_dashboard_view',
+                    'menu_reports_view', 'menu_users_view', 'menu_users_create', 'menu_users_update',
+                    'menu_users_delete', 'menu_access_view', 'menu_access_update', 'menu_logs_view',
+                    'menu_tasks_view', 'menu_tasks_create', 'menu_tasks_update',
+                ] as $adminKey) {
+                    $features[$adminKey] = false;
+                }
+            }
+            $out['features'] = $features;
+        }
+
+        // At least Freezer Assets view so Home / Assets can open
         if (empty($out['view']) && empty($out['create']) && empty($out['update']) && empty($out['delete'])) {
             $out['view'] = true;
+            $out['features']['menu_assets_view'] = true;
         }
         return $out;
     }
 
-    /** @param array{view?:bool,create?:bool,update?:bool,delete?:bool} $perms */
+    /** @param array{view?:bool,create?:bool,update?:bool,delete?:bool,features?:array<string,bool>} $perms */
     public static function encodePermissions(array $perms): string {
         $norm = self::normalizePermissions($perms, AppConfig::ROLE_TECHNICIAN);
         return json_encode([
@@ -131,6 +409,7 @@ class User {
             'create' => !empty($norm['create']),
             'update' => !empty($norm['update']),
             'delete' => !empty($norm['delete']),
+            'features' => $norm['features'] ?? self::defaultFeaturesForRole(AppConfig::ROLE_TECHNICIAN),
         ], JSON_UNESCAPED_SLASHES);
     }
 
@@ -167,7 +446,8 @@ class User {
 
     private static function selectCols(): string {
         self::ensurePermissionsColumn();
-        return '`id`, `name`, `email`, `role`, `phone`, `zone`, `city`, `permissions`, `status`, `last_login`, `created_at`';
+        self::ensurePermissionsOverrideColumn();
+        return '`id`, `name`, `email`, `role`, `phone`, `zone`, `city`, `permissions`, `permissions_override`, `status`, `last_login`, `created_at`';
     }
 
     public static function all(): array {
@@ -242,9 +522,7 @@ class User {
         if ($role === AppConfig::ROLE_TECHNICIAN) {
             $area = self::normalizeArea($data['zone'] ?? null, $data['city'] ?? null);
         }
-        if ($role === AppConfig::ROLE_SUPER_ADMIN) {
-            $permsJson = null;
-        } elseif (array_key_exists('permissions', $data)) {
+        if (array_key_exists('permissions', $data)) {
             $permsJson = self::encodePermissions(
                 self::normalizePermissions($data['permissions'], $role)
             );
@@ -290,12 +568,18 @@ class User {
         }
 
         self::ensurePermissionsColumn();
+        self::ensurePermissionsOverrideColumn();
+        // Manage Users applies role Access master — clear personal override
+        $override = array_key_exists('permissions_override', $data)
+            ? (!empty($data['permissions_override']) ? 1 : 0)
+            : 0;
         $pdo = Database::getConnection();
         if ($password !== '') {
             $stmt = $pdo->prepare('UPDATE `users` SET
                 `name` = :name, `email` = :email, `password` = :password,
                 `role` = :role, `phone` = :phone, `zone` = :zone, `city` = :city,
-                `permissions` = :permissions, `status` = :status
+                `permissions` = :permissions, `permissions_override` = :permissions_override,
+                `status` = :status
                 WHERE `id` = :id');
             $ok = $stmt->execute([
                 'id' => $id,
@@ -307,13 +591,15 @@ class User {
                 'zone' => $area['zone'] !== '' ? $area['zone'] : null,
                 'city' => $area['city'] !== '' ? $area['city'] : null,
                 'permissions' => $permsJson,
+                'permissions_override' => $override,
                 'status' => $status,
             ]);
         } else {
             $stmt = $pdo->prepare('UPDATE `users` SET
                 `name` = :name, `email` = :email,
                 `role` = :role, `phone` = :phone, `zone` = :zone, `city` = :city,
-                `permissions` = :permissions, `status` = :status
+                `permissions` = :permissions, `permissions_override` = :permissions_override,
+                `status` = :status
                 WHERE `id` = :id');
             $ok = $stmt->execute([
                 'id' => $id,
@@ -324,6 +610,7 @@ class User {
                 'zone' => $area['zone'] !== '' ? $area['zone'] : null,
                 'city' => $area['city'] !== '' ? $area['city'] : null,
                 'permissions' => $permsJson,
+                'permissions_override' => $override,
                 'status' => $status,
             ]);
         }
@@ -381,9 +668,7 @@ class User {
             $area = self::normalizeArea($data['zone'] ?? null, $data['city'] ?? null);
         }
         $perms = self::normalizePermissions($data['permissions'] ?? null, $role);
-        $permsJson = ($role === AppConfig::ROLE_TECHNICIAN || $role === AppConfig::ROLE_VIEWER)
-            ? self::encodePermissions($perms)
-            : null;
+        $permsJson = self::encodePermissions($perms);
 
         if ($name === '' || $email === '' || $password === '') {
             return ['success' => false, 'error' => 'Name, email and password are required.'];
@@ -421,10 +706,11 @@ class User {
         }
 
         self::ensurePermissionsColumn();
+        self::ensurePermissionsOverrideColumn();
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
-            'INSERT INTO `users` (`name`, `email`, `password`, `role`, `phone`, `zone`, `city`, `permissions`, `status`)
-            VALUES (:name, :email, :password, :role, :phone, :zone, :city, :permissions, :status)'
+            'INSERT INTO `users` (`name`, `email`, `password`, `role`, `phone`, `zone`, `city`, `permissions`, `permissions_override`, `status`)
+            VALUES (:name, :email, :password, :role, :phone, :zone, :city, :permissions, 0, :status)'
         );
         $stmt->execute([
             'name' => $name,

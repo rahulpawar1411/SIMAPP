@@ -19,6 +19,54 @@ class ElixiaVtsService {
     }
 
     /**
+     * Reliable Google Maps URL from SIM / VTS coordinates.
+     * Prefer this over Elixia shorturl (often returned with empty ?c=).
+     */
+    public static function mapsUrl(null|int|float|string $lat, null|int|float|string $lng): string {
+        if ($lat === null || $lng === null || $lat === '' || $lng === '') {
+            return '';
+        }
+        $latF = (float)$lat;
+        $lngF = (float)$lng;
+        if (!is_finite($latF) || !is_finite($lngF)) {
+            return '';
+        }
+        if (abs($latF) > 90 || abs($lngF) > 180) {
+            return '';
+        }
+        if ($latF == 0.0 && $lngF == 0.0) {
+            return '';
+        }
+        // Explicit lat,lng query — opens correctly on mobile & desktop
+        return 'https://www.google.com/maps?q=' . rawurlencode(sprintf('%.6F,%.6F', $latF, $lngF));
+    }
+
+    /**
+     * Elixia often sends shorturl like .../r.php?c= with no tracking code — unusable.
+     */
+    public static function sanitizeShortUrl(?string $url): string {
+        $url = trim((string)$url);
+        if ($url === '') {
+            return '';
+        }
+        if (!preg_match('#^https?://#i', $url)) {
+            return '';
+        }
+        $parts = parse_url($url);
+        $query = [];
+        if (!empty($parts['query'])) {
+            parse_str((string)$parts['query'], $query);
+        }
+        if (array_key_exists('c', $query) && trim((string)$query['c']) === '') {
+            return '';
+        }
+        if (preg_match('/[?&]c=(&|$)/', $url)) {
+            return '';
+        }
+        return $url;
+    }
+
+    /**
      * Map one API row to a small safe array for the profile UI.
      *
      * @param array<string,mixed> $row
@@ -27,10 +75,18 @@ class ElixiaVtsService {
     public static function mapDevice(array $row): array {
         $lat = isset($row['lat']) && $row['lat'] !== '' ? (float)$row['lat'] : null;
         $lng = isset($row['lng']) && $row['lng'] !== '' ? (float)$row['lng'] : null;
+        // Some Elixia payloads use latitude/longitude aliases
+        if ($lat === null && isset($row['latitude']) && $row['latitude'] !== '') {
+            $lat = (float)$row['latitude'];
+        }
+        if ($lng === null && isset($row['longitude']) && $row['longitude'] !== '') {
+            $lng = (float)$row['longitude'];
+        }
         $location = trim((string)($row['location'] ?? ''));
         if ($location === '') {
             $location = trim((string)($row['locationName'] ?? ''));
         }
+        $mapsUrl = self::mapsUrl($lat, $lng);
         return [
             'vehicleno' => (string)($row['vehicleno'] ?? ''),
             'vehicleid' => $row['vehicleid'] ?? null,
@@ -42,6 +98,7 @@ class ElixiaVtsService {
             'lat' => $lat,
             'lng' => $lng,
             'location' => $location,
+            'maps_url' => $mapsUrl,
             'lastupdated' => (string)($row['lastupdated'] ?? ''),
             'vehiclespeed' => $row['vehiclespeed'] ?? null,
             'odometer' => $row['odometer'] ?? null,
@@ -65,7 +122,7 @@ class ElixiaVtsService {
             'type' => (string)($row['type'] ?? ''),
             'vehicleMotionStatus' => (string)($row['vehicleMotionStatus'] ?? ''),
             'deviceTrackingState' => (string)($row['deviceTrackingState'] ?? ''),
-            'shorturl' => (string)($row['shorturl'] ?? ''),
+            'shorturl' => self::sanitizeShortUrl((string)($row['shorturl'] ?? '')),
         ];
     }
 
@@ -239,39 +296,50 @@ class ElixiaVtsService {
             return ['ok' => false, 'found' => false, 'device' => null, 'error' => 'Missing Unique Freezer ID.'];
         }
 
-        // On refresh, bust warehouse cache first so fallback also has fresh rows.
-        if ($forceRefresh) {
-            self::fetchWarehouseList(true);
+        // Fast path: search API first (avoids full warehouse pull on profile / detail).
+        // Important: many freezers share AAA008 — always require exact vehicleno match.
+        $parts = array_values(array_filter(explode('-', $want), static fn($p) => $p !== ''));
+        $hints = [$want];
+        if ($parts !== []) {
+            $hints[] = (string)end($parts); // e.g. AAA008 / WAA001
         }
-
-        // Fast path: live API search with a distinctive fragment of the ID
-        $parts = explode('-', $want);
-        $searchHint = $want;
         if (count($parts) >= 4) {
-            // e.g. AMD1 / MUM1 segment — good for searchstring
-            $searchHint = $parts[3];
+            $hints[] = $parts[3]; // e.g. BOM1 / MUM1
         }
-        $search = self::fetchSearch($searchHint);
-        if (!empty($search['ok'])) {
+        $hints = array_values(array_unique($hints));
+        $lastSearchError = null;
+        foreach ($hints as $searchHint) {
+            $search = self::fetchSearch($searchHint);
+            if (empty($search['ok'])) {
+                $lastSearchError = (string)($search['error'] ?? $lastSearchError);
+                continue;
+            }
             foreach ($search['devices'] ?? [] as $d) {
                 if (self::normalizeId((string)($d['vehicleno'] ?? '')) === $want) {
+                    return ['ok' => true, 'found' => true, 'device' => $d];
+                }
+                if ((string)($d['vehicleid'] ?? '') === trim($uniqueId)) {
                     return ['ok' => true, 'found' => true, 'device' => $d];
                 }
             }
         }
 
-        // Fallback: scan warehouse list (already refreshed when forceRefresh)
+        // Fallback: warehouse list (cache unless refresh=1)
         $list = self::fetchWarehouseList($forceRefresh);
         if (empty($list['ok'])) {
             return [
                 'ok' => false,
                 'found' => false,
                 'device' => null,
-                'error' => $list['error'] ?? ($search['error'] ?? 'Elixia lookup failed.'),
+                'error' => $list['error'] ?? ($lastSearchError ?: 'Elixia lookup failed.'),
             ];
         }
         foreach ($list['devices'] ?? [] as $d) {
             if (self::normalizeId((string)($d['vehicleno'] ?? '')) === $want) {
+                return ['ok' => true, 'found' => true, 'device' => $d];
+            }
+            // Detail links sometimes pass Elixia vehicleid instead of vehicleno
+            if ((string)($d['vehicleid'] ?? '') === trim($uniqueId)) {
                 return ['ok' => true, 'found' => true, 'device' => $d];
             }
         }

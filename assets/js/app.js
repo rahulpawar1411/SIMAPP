@@ -5,6 +5,7 @@
 
 document.addEventListener('DOMContentLoaded', function () {
     initSidebarToggle();
+    initNavSectionLazyLoading();
     initIdGenerator();
     initCascadingLocationSelector();
     initGpsCapture();
@@ -591,6 +592,196 @@ function initSidebarToggle() {
             });
         });
     }
+}
+
+/**
+ * Faster menu/section switches: top progress bar + content fade + hover prefetch.
+ */
+function initNavSectionLazyLoading() {
+    var bar = document.getElementById('app-nav-progress');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'app-nav-progress';
+        bar.className = 'app-nav-progress';
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-hidden', 'true');
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+        bar.innerHTML = '<div class="app-nav-progress-indeterminate"></div>';
+        document.body.appendChild(bar);
+    }
+
+    var tip = document.getElementById('app-nav-lazy-tip');
+    if (!tip) {
+        tip = document.createElement('div');
+        tip.id = 'app-nav-lazy-tip';
+        tip.className = 'app-nav-lazy-tip';
+        tip.setAttribute('aria-live', 'polite');
+        tip.setAttribute('aria-hidden', 'true');
+        tip.innerHTML = '<div class="sp-lazy-spinner" aria-hidden="true"></div><span></span>';
+        document.body.appendChild(tip);
+    }
+
+    var safetyTimer = null;
+    var progressTimer = null;
+    var prefetched = Object.create(null);
+    var pendingLink = null;
+    var NAV_SEL = 'a.nav-link, .sidebar a[href], .field-bottom-nav a[href], .mapp-menu a[href], a.sp-tab, .topbar a[href], a[data-lazy-nav]';
+
+    function showLazy(label, linkEl) {
+        var span = tip.querySelector('span');
+        if (span) span.textContent = label || 'Loading…';
+
+        bar.classList.add('is-visible', 'is-running');
+        bar.setAttribute('aria-hidden', 'false');
+        tip.classList.add('is-visible');
+        tip.setAttribute('aria-hidden', 'false');
+        document.documentElement.classList.add('is-nav-loading');
+
+        if (pendingLink && pendingLink !== linkEl) {
+            pendingLink.classList.remove('is-nav-pending');
+        }
+        pendingLink = linkEl || null;
+        if (pendingLink) pendingLink.classList.add('is-nav-pending');
+
+        // Optimistic active state on sidebar / bottom nav / tabs
+        if (linkEl) {
+            var group = linkEl.closest('.sidebar-nav, .field-bottom-nav, .sp-tabs, .mapp-menu');
+            if (group) {
+                group.querySelectorAll('.active, .is-nav-pending').forEach(function (el) {
+                    if (el !== linkEl) {
+                        el.classList.remove('active');
+                        el.classList.remove('is-nav-pending');
+                    }
+                });
+                linkEl.classList.add('active');
+            }
+        }
+
+        if (safetyTimer) clearTimeout(safetyTimer);
+        safetyTimer = setTimeout(hideLazy, 12000);
+
+        // Fake progress pulse so slow pages still feel alive
+        if (progressTimer) clearTimeout(progressTimer);
+        bar.classList.remove('is-done');
+        progressTimer = setTimeout(function () {
+            bar.classList.add('is-almost');
+        }, 900);
+    }
+
+    function hideLazy() {
+        bar.classList.remove('is-running', 'is-almost');
+        bar.classList.add('is-done');
+        tip.classList.remove('is-visible');
+        tip.setAttribute('aria-hidden', 'true');
+        document.documentElement.classList.remove('is-nav-loading');
+        if (pendingLink) {
+            pendingLink.classList.remove('is-nav-pending');
+            pendingLink = null;
+        }
+        if (safetyTimer) {
+            clearTimeout(safetyTimer);
+            safetyTimer = null;
+        }
+        if (progressTimer) {
+            clearTimeout(progressTimer);
+            progressTimer = null;
+        }
+        setTimeout(function () {
+            bar.classList.remove('is-visible', 'is-done');
+            bar.setAttribute('aria-hidden', 'true');
+        }, 220);
+    }
+
+    window.addEventListener('pageshow', hideLazy);
+
+    function resolveUrl(href) {
+        try {
+            return new URL(href, window.location.href);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function samePageTarget(href) {
+        var url = resolveUrl(href);
+        if (!url || url.origin !== window.location.origin) return false;
+        var cur = window.location;
+        if (url.pathname === cur.pathname && url.search === cur.search && url.hash) return true;
+        if (url.href === cur.href) return true;
+        return false;
+    }
+
+    function shouldLazyNavigate(a) {
+        if (!a || a.tagName !== 'A') return false;
+        if (a.hasAttribute('download')) return false;
+        if (a.getAttribute('target') === '_blank') return false;
+        if (a.classList.contains('no-lazy-nav')) return false;
+        var href = a.getAttribute('href');
+        if (!href || href === '#' || href.indexOf('javascript:') === 0 || href.indexOf('mailto:') === 0 || href.indexOf('tel:') === 0) {
+            return false;
+        }
+        if (samePageTarget(href)) return false;
+        var url = resolveUrl(href);
+        if (!url || url.origin !== window.location.origin) return false;
+        return true;
+    }
+
+    function labelForLink(a) {
+        var t = (a.getAttribute('data-lazy-label') || '').trim();
+        if (!t) {
+            var named = a.querySelector('span');
+            t = ((named && named.textContent) || a.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+        if (!t || t.length > 36) return 'Loading…';
+        return 'Opening ' + t + '…';
+    }
+
+    function prefetchHref(href) {
+        var url = resolveUrl(href);
+        if (!url || url.origin !== window.location.origin) return;
+        if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+        var key = url.pathname + url.search;
+        if (prefetched[key]) return;
+        prefetched[key] = true;
+        // Warm HTML into browser cache (GET). Ignore failures.
+        if (window.fetch) {
+            fetch(url.href, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: { 'Purpose': 'prefetch', 'X-Requested-With': 'DF-Prefetch' },
+                priority: 'low'
+            }).catch(function () { /* ignore */ });
+        } else {
+            var link = document.createElement('link');
+            link.rel = 'prefetch';
+            link.href = url.href;
+            link.as = 'document';
+            document.head.appendChild(link);
+        }
+    }
+
+    document.addEventListener('click', function (e) {
+        if (e.defaultPrevented) return;
+        if (e.button !== 0) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+
+        var a = e.target && e.target.closest ? e.target.closest(NAV_SEL) : null;
+        if (!shouldLazyNavigate(a)) return;
+        showLazy(labelForLink(a), a);
+    }, true);
+
+    // Prefetch on hover / touch so the next menu feels instant
+    function onIntent(e) {
+        var a = e.target && e.target.closest ? e.target.closest(NAV_SEL) : null;
+        if (!shouldLazyNavigate(a)) return;
+        prefetchHref(a.getAttribute('href'));
+    }
+    document.addEventListener('pointerenter', onIntent, true);
+    document.addEventListener('touchstart', onIntent, { capture: true, passive: true });
+
+    window.__showNavLazy = showLazy;
+    window.__hideNavLazy = hideLazy;
 }
 
 // -------------------------------------------------------------

@@ -4,6 +4,7 @@ namespace App\Services;
 use App\Config\Database;
 use App\Config\AppConfig;
 use App\Models\User;
+use App\Models\RoleAccess;
 use PDO;
 
 /**
@@ -373,7 +374,7 @@ class AuthService {
 
     /**
      * Live access flags for the current user (View / Create / Update / Delete).
-     * Super Admin always has all. Technician / Viewer use Manage Users checkboxes.
+     * Role Access master by default; personal override if set for that user.
      *
      * @return array{view:bool,create:bool,update:bool,delete:bool}
      */
@@ -382,18 +383,18 @@ class AuthService {
         if (!$user) {
             return ['view' => false, 'create' => false, 'update' => false, 'delete' => false];
         }
-        $role = (string)($user['role'] ?? '');
-        if ($role === AppConfig::ROLE_SUPER_ADMIN) {
-            return User::defaultPermissionsForRole(AppConfig::ROLE_SUPER_ADMIN);
-        }
+        $uid = (int)($user['id'] ?? 0);
         static $cache = null;
         static $cacheId = 0;
-        $uid = (int)($user['id'] ?? 0);
         if ($cache !== null && $cacheId === $uid) {
             return $cache;
         }
         $row = $uid > 0 ? User::findById($uid) : null;
-        $cache = User::normalizePermissions($row['permissions'] ?? null, $role !== '' ? $role : AppConfig::ROLE_TECHNICIAN);
+        $cache = RoleAccess::forUser($row ?: [
+            'role' => (string)($user['role'] ?? AppConfig::ROLE_TECHNICIAN),
+            'permissions' => null,
+            'permissions_override' => 0,
+        ]);
         $cacheId = $uid;
         return $cache;
     }
@@ -406,6 +407,37 @@ class AuthService {
         }
         $perms = self::permissions();
         return !empty($perms[$action]);
+    }
+
+    /**
+     * True when Access master feature chip is on (e.g. menu_assets_view, menu_home_view).
+     * @see User::accessFeatureDefs()
+     * @see access_master.php
+     */
+    public static function canFeature(string $feature): bool {
+        $feature = trim($feature);
+        if ($feature === '' || !in_array($feature, User::accessFeatureKeys(), true)) {
+            return false;
+        }
+        $perms = self::permissions();
+        return !empty($perms['features'][$feature]);
+    }
+
+    /** Require an Access master feature chip. */
+    public static function requireFeature(string $feature): void {
+        self::requireLogin();
+        if (self::canFeature($feature)) {
+            return;
+        }
+        $u = self::currentUser();
+        AppLogger::failed('auth.forbidden', '403 — feature denied', [
+            'user_id' => $u['id'] ?? null,
+            'role' => $u['role'] ?? null,
+            'feature' => $feature,
+        ]);
+        $home = self::homeUrl();
+        header('Location: ' . $home . (str_contains($home, '?') ? '&' : '?') . 'perm_denied=' . rawurlencode($feature));
+        exit;
     }
 
     /** Stop request when the checkbox for this action is off. */
@@ -506,7 +538,7 @@ class AuthService {
         $user = self::currentUser();
         $role = (string)($user['role'] ?? '');
         if ($role === AppConfig::ROLE_TECHNICIAN) {
-            return 'field_home.php';
+            return self::canFeature('menu_home_view') ? 'field_home.php' : 'profiles.php';
         }
         if ($role === AppConfig::ROLE_SUPER_ADMIN) {
             return 'index.php';

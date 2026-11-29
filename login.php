@@ -64,6 +64,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#2563eb">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="ReeferON">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+    <link rel="icon" href="assets/img/favicon.svg?v=logo1" type="image/svg+xml">
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png?v=logo1">
+    <link rel="icon" type="image/png" sizes="16x16" href="assets/img/favicon-16.png?v=logo1">
+    <link rel="shortcut icon" href="assets/img/favicon.png?v=logo1">
     <title>Sign In | ReeferON DF</title>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="assets/css/app.css?v=<?= (@filemtime(__DIR__ . '/assets/css/app.css') ?: time()) ?>-theme-blue">
@@ -122,6 +133,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             max-width: 16ch;
             line-height: 1.15;
             margin-bottom: 0.65rem;
+            color: #ffffff;
         }
         .login-hero p {
             font-size: 0.95rem;
@@ -306,6 +318,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 min-height: 52px;
                 margin-top: 0.15rem;
             }
+            .login-pwa-btn {
+                min-height: 48px !important;
+            }
+        }
+        .login-pwa-wrap {
+            margin-top: 0.85rem;
+        }
+        .login-pwa-btn {
+            width: 100%;
+            min-height: 48px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            font-weight: 700;
+        }
+        .login-pwa-logo {
+            width: 22px;
+            height: 22px;
+            border-radius: 5px;
+            object-fit: cover;
+            flex-shrink: 0;
+        }
+        .login-pwa-hint {
+            margin: 0.55rem 0 0;
+            font-size: 0.75rem;
+            color: #64748b;
+            text-align: center;
+            line-height: 1.35;
         }
         @media (max-width: 900px) and (max-height: 640px) {
             .login-hero {
@@ -393,6 +434,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 <button type="submit" class="btn btn-primary">Login</button>
             </form>
+
+            <div class="login-pwa-wrap">
+                <button type="button"
+                        class="btn btn-outline login-pwa-btn"
+                        data-pwa-install
+                        data-label-default="Download app"
+                        data-label-installed="App installed">
+                    <img src="assets/img/favicon-32.png?v=logo1" alt="" class="login-pwa-logo" width="22" height="22">
+                    <span data-pwa-label>Download app</span>
+                </button>
+                <p class="login-pwa-hint">
+                    Install on phone or desktop — works like an app (Chrome / Edge / Safari).
+                </p>
+            </div>
         </div>
     </section>
 </div>
@@ -412,5 +467,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     });
 })();
 </script>
+<script src="assets/js/pwa-install.js?v=<?= (@filemtime(__DIR__ . '/assets/js/pwa-install.js') ?: time()) ?>"></script>
 </body>
 </html>

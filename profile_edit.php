@@ -10,8 +10,6 @@ use App\Models\MasterData;
 use App\Models\Store;
 use App\Models\Freezer;
 use App\Models\AssetTag;
-use App\Models\AppNotification;
-
 AuthService::requireRole(['super_admin', 'technician']);
 AuthService::requirePermission('update');
 Freezer::ensureSimColumns();
@@ -38,9 +36,6 @@ AuthService::requireAreaAccess(
 $error = null;
 $success = null;
 $csrfToken = AuthService::generateCsrfToken();
-$pendingEdit = null;      // any pending on this freezer
-$myPendingEdit = null;    // this technician's pending
-$editUnlock = null;
 $adminEditSessionKey = 'admin_edit_unlock_' . (int)$freezer['id'];
 $adminEditTtlSec = 30 * 60; // 30 minutes after password
 $adminUnlocked = false;
@@ -67,20 +62,8 @@ if (!$isTechnician) {
         unset($_SESSION[$adminEditSessionKey]);
     }
 }
-try {
-    $pendingEdit = AppNotification::findPendingProfileEdit((int)$freezer['id']);
-    if ($isTechnician && !empty($currentUser['id'])) {
-        $myPendingEdit = AppNotification::findPendingProfileEditForUser((int)$freezer['id'], (int)$currentUser['id']);
-        $editUnlock = AppNotification::findActiveEditUnlock((int)$freezer['id'], (int)$currentUser['id']);
-    }
-} catch (Throwable $e) {
-    \App\Services\AppLogger::exception($e, 'profile_edit.load_notifications');
-    $pendingEdit = null;
-    $myPendingEdit = null;
-    $editUnlock = null;
-}
-// Technician: needs Super Admin approval unlock. Admin: needs password unlock first.
-$canEditNow = $isTechnician ? ($editUnlock !== null) : $adminUnlocked;
+// Technician: direct edit (Approvals removed). Admin: password unlock first.
+$canEditNow = $isTechnician ? true : $adminUnlocked;
 
 $freezerTypes = MasterData::getFreezerTypes();
 $brands = MasterData::getBrands();
@@ -122,68 +105,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         header('Location: ' . $loc);
         exit;
-    } elseif ($isTechnician && $postAction === 'cancel_edit_request') {
-        try {
-            $cancelId = (int)($_POST['notif_id'] ?? 0);
-            if ($cancelId <= 0 || !$myPendingEdit || (int)$myPendingEdit['id'] !== $cancelId) {
-                throw new Exception('No pending request of yours to cancel.');
-            }
-            AppNotification::cancelOwnPendingEdit($cancelId, (int)($currentUser['id'] ?? 0));
-            header('Location: profile_view.php?id=' . $id . '&edit_cancelled=1');
-            exit;
-        } catch (Throwable $e) {
-            \App\Services\AppLogger::exception($e, 'profile_edit.cancel_request');
-            $error = \App\Services\AppLogger::friendlyMessage($e, 'Could not cancel the edit request.');
-        }
-    } elseif ($isTechnician && $postAction === 'request_edit') {
-        // Step 1: technician submits remark → Super Admin notification
-        try {
-            if ($myPendingEdit) {
-                throw new Exception('Your edit request is already waiting for Super Admin approval.');
-            }
-            if ($pendingEdit && (int)($pendingEdit['created_by'] ?? 0) !== (int)($currentUser['id'] ?? 0)) {
-                $by = trim((string)($pendingEdit['created_by_name'] ?? 'another technician'));
-                throw new Exception('An edit request by ' . $by . ' is already pending. Wait until it is approved or rejected.');
-            }
-            if ($editUnlock) {
-                throw new Exception('Edit access is already approved. You can edit the profile now.');
-            }
-            $remark = trim((string)($_POST['edit_remark'] ?? ''));
-            if ($remark === '' || mb_strlen($remark) < 5) {
-                throw new Exception('Please enter a remark (at least 5 characters) explaining why you need to edit.');
-            }
-            if (mb_strlen($remark) > 1000) {
-                throw new Exception('Remark is too long (max 1000 characters).');
-            }
-            $techName = trim((string)($currentUser['name'] ?? 'Technician'));
-            AppNotification::create([
-                'type' => AppNotification::TYPE_PROFILE_EDIT,
-                'status' => AppNotification::STATUS_PENDING,
-                'freezer_id' => $id,
-                'unique_freezer_id' => $freezer['unique_freezer_id'] ?? null,
-                'title' => 'Edit access — ' . ($freezer['unique_freezer_id'] ?? ('#' . $id)),
-                'message' => $techName . ' requested permission to edit this profile.',
-                'created_by' => (int)($currentUser['id'] ?? 0) ?: null,
-                'created_by_name' => $techName,
-                'payload' => [
-                    'request_kind' => 'edit_access',
-                    'remark' => $remark,
-                    'unlocked' => false,
-                    'consumed' => false,
-                ],
-            ]);
-            header('Location: profile_view.php?id=' . $id . '&edit_pending=1');
-            exit;
-        } catch (Throwable $e) {
-            \App\Services\AppLogger::exception($e, 'profile_edit.request');
-            $error = \App\Services\AppLogger::friendlyMessage($e, 'Could not send the edit request. Please try again.');
-        }
     } elseif (!$canEditNow) {
-        $error = $isTechnician
-            ? ($pendingEdit
-                ? 'Your remark is waiting for Super Admin approval. You can edit only after approval.'
-                : 'Submit a remark first. After Super Admin approval you can edit.')
-            : 'Enter your admin password first to open the edit page.';
+        $error = 'Enter your admin password first to open the edit page.';
     } else {
         try {
             $undoSnapshot = UndoService::captureProfileSnapshot($freezer);
@@ -345,9 +268,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 : ('Profile saved (' . $roleTag . ') — no field value changes detected');
             Freezer::logAudit('UPDATE', $id, (string)($freezer['unique_freezer_id'] ?? ''), $detail);
 
-            if ($isTechnician && $editUnlock) {
-                AppNotification::consumeEditUnlock((int)$editUnlock['id']);
-            }
             if (!$isTechnician) {
                 unset($_SESSION[$adminEditSessionKey]);
             }
@@ -373,9 +293,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $pageTitle = $canEditNow
     ? ('Edit Freezer: ' . $freezer['unique_freezer_id'])
-    : (!$isTechnician
-        ? ('Confirm edit: ' . $freezer['unique_freezer_id'])
-        : ('Request edit: ' . $freezer['unique_freezer_id']));
+    : ('Confirm edit: ' . $freezer['unique_freezer_id']);
 $bodyClass = 'profile-edit-page';
 require_once __DIR__ . '/includes/header.php';
 
@@ -386,10 +304,8 @@ require_once __DIR__ . '/includes/header.php';
         <h1 class="cfg-toolbar-title">
             <?php if ($canEditNow): ?>
                 Edit Freezer Configuration
-            <?php elseif (!$isTechnician): ?>
-                Password required
             <?php else: ?>
-                Request edit access
+                Password required
             <?php endif; ?>
         </h1>
     </div>
@@ -397,9 +313,7 @@ require_once __DIR__ . '/includes/header.php';
         <a href="profile_view.php?id=<?= $freezer['id'] ?>" class="btn btn-secondary">Cancel</a>
         <?php if ($canEditNow): ?>
             <button type="submit" form="edit-freezer-form" class="btn btn-primary cfg-done-btn">Done</button>
-        <?php elseif ($isTechnician && !$myPendingEdit && !$pendingEdit): ?>
-            <button type="submit" form="edit-request-form" class="btn btn-primary cfg-done-btn">Send remark</button>
-        <?php elseif (!$isTechnician): ?>
+        <?php else: ?>
             <button type="submit" form="admin-unlock-form" class="btn btn-primary cfg-done-btn">Continue</button>
         <?php endif; ?>
     </div>
@@ -463,79 +377,9 @@ require_once __DIR__ . '/includes/header.php';
             </form>
         </div>
     </div>
-<?php elseif ($isTechnician && !$canEditNow): ?>
-    <?php if ($myPendingEdit): ?>
-        <?php
-        $pendingRemark = '';
-        $myPendingPayload = AppNotification::decodePayload($myPendingEdit);
-        $pendingRemark = trim((string)($myPendingPayload['remark'] ?? ''));
-        ?>
-        <div class="card" style="max-width:720px;">
-            <div class="card-body">
-                <div class="alert alert-warning" style="margin-bottom:1rem;">
-                    Your remark was sent. Waiting for Super Admin approval. After approval you can edit this profile.
-                </div>
-                <?php if ($pendingRemark !== ''): ?>
-                    <label class="form-label">Your remark</label>
-                    <div class="form-control" style="min-height:88px;background:#f8fafc;white-space:pre-wrap;"><?= htmlspecialchars($pendingRemark) ?></div>
-                <?php endif; ?>
-                <p style="margin:0.85rem 0 0;color:#64748b;font-size:0.9rem;">
-                    Requested <?= htmlspecialchars((string)($myPendingEdit['created_at'] ?? '')) ?>
-                </p>
-                <div style="margin-top:1rem;display:flex;gap:0.5rem;flex-wrap:wrap;">
-                    <a href="profile_view.php?id=<?= (int)$freezer['id'] ?>" class="btn btn-secondary">Back to profile</a>
-                    <form method="POST" action="" style="margin:0;" onsubmit="return confirm('Cancel your edit request?');">
-                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
-                        <input type="hidden" name="form_action" value="cancel_edit_request">
-                        <input type="hidden" name="notif_id" value="<?= (int)$myPendingEdit['id'] ?>">
-                        <button type="submit" class="btn btn-outline">Cancel request</button>
-                    </form>
-                </div>
-            </div>
-        </div>
-    <?php elseif ($pendingEdit): ?>
-        <div class="card" style="max-width:720px;">
-            <div class="card-body">
-                <div class="alert alert-warning" style="margin-bottom:1rem;">
-                    Another technician already sent an edit request for this freezer
-                    <?php if (!empty($pendingEdit['created_by_name'])): ?>
-                        (<?= htmlspecialchars((string)$pendingEdit['created_by_name']) ?>)
-                    <?php endif; ?>.
-                    Wait until Super Admin approves or rejects it.
-                </div>
-                <a href="profile_view.php?id=<?= (int)$freezer['id'] ?>" class="btn btn-secondary">Back to profile</a>
-            </div>
-        </div>
-    <?php else: ?>
-        <div class="card" style="max-width:720px;">
-            <div class="card-header">
-                <div class="card-title">Why do you need to edit?</div>
-            </div>
-            <div class="card-body">
-                <p style="margin:0 0 1rem;color:#64748b;font-size:0.92rem;">
-                    First send a remark to Super Admin. After approval, you will be able to edit this freezer profile (1 save / 24 hours).
-                </p>
-                <form method="POST" action="" id="edit-request-form" class="cfg-form">
-                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
-                    <input type="hidden" name="form_action" value="request_edit">
-                    <div class="form-group">
-                        <label class="form-label required" for="edit_remark">Remark</label>
-                        <textarea id="edit_remark" name="edit_remark" class="form-control" rows="5" required
-                                  minlength="5" maxlength="1000"
-                                  placeholder="Example: Wrong store phone / address correction / SIM details update"><?= htmlspecialchars((string)($_POST['edit_remark'] ?? '')) ?></textarea>
-                    </div>
-                    <button type="submit" class="btn btn-primary">Send for approval</button>
-                </form>
-            </div>
-        </div>
-    <?php endif; ?>
 <?php else: ?>
 
-<?php if ($isTechnician && $editUnlock): ?>
-    <div class="alert alert-success" style="margin-bottom:1rem;">
-        Edit access approved. Make your changes and tap Done. This unlock is for one save (expires in 24 hours).
-    </div>
-<?php elseif (!$isTechnician && $adminUnlocked): ?>
+<?php if (!$isTechnician && $adminUnlocked): ?>
     <div class="alert alert-warning" style="margin-bottom:1rem;display:flex;flex-wrap:wrap;gap:0.65rem;align-items:center;justify-content:space-between;">
         <span>Password verified. Edit unlocked for about <?= max(1, (int)ceil($adminUnlockLeftSec / 60)) ?> min — save when ready.</span>
         <form method="POST" action="" style="margin:0;">
