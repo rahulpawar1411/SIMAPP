@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', function () {
     initIdGenerator();
     initCascadingLocationSelector();
     initGpsCapture();
+    initMapsLinkPaste();
     initImageUploadPreviews();
     initStoreFrontExifAutofill();
     initImageProcessingSubmitGuard();
@@ -826,9 +827,38 @@ function initIdGenerator() {
         return mm + yy;
     }
 
+    function codeFromTyped(inputEl, listId, fallback) {
+        const raw = String((inputEl && inputEl.value) || '').trim();
+        if (!raw) return fallback;
+        const upper = raw.toUpperCase();
+        // Already a short code (DF, RW, …)
+        if (/^[A-Z0-9]{1,6}$/.test(upper) && upper.length <= 6 && !/\s/.test(raw)) {
+            // Prefer exact datalist code match if option text equals code
+            const list = document.getElementById(listId);
+            if (list) {
+                for (let i = 0; i < list.options.length; i++) {
+                    const opt = list.options[i];
+                    const code = String(opt.textContent || '').trim().toUpperCase();
+                    if (code === upper) return code;
+                }
+            }
+            if (raw.length <= 4) return upper;
+        }
+        const list = document.getElementById(listId);
+        if (list) {
+            for (let i = 0; i < list.options.length; i++) {
+                const opt = list.options[i];
+                if (String(opt.value || '').toLowerCase() === raw.toLowerCase()) {
+                    return String(opt.textContent || fallback).trim().toUpperCase() || fallback;
+                }
+            }
+        }
+        return fallback;
+    }
+
     function updatePreview() {
-        const type = (typeInput.value || 'DF').toUpperCase();
-        const brand = (brandInput.value || 'RW').toUpperCase();
+        const type = codeFromTyped(typeInput, 'freezer-type-list', 'DF');
+        const brand = codeFromTyped(brandInput, 'company-list', 'RW');
         const model = sanitizeModel(modelInput.value);
         const loc = (locInput.value || 'AMD1').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
         const pinCode = extractPinCode(pinInput ? pinInput.value : '380058');
@@ -1463,6 +1493,143 @@ function initGpsCapture() {
     // Used by Store Front photo / Save current location (no separate Capture GPS button)
     window.resolveGpsPlace = resolvePlace;
 }
+
+/**
+ * Paste Google Maps share link → fill hidden lat/lng (no manual lat/lng typing).
+ */
+function parseMapsLinkClient(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return null;
+    const patterns = [
+        /@(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/,
+        /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,
+        /[?&](?:q|query)=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/i,
+        /[?&]ll=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/i,
+        /[?&]destination=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/i,
+        /(?:^|[^\d.-])(-?\d{1,2}\.\d{3,})\s*[, ]\s*(-?\d{1,3}\.\d{3,})(?:[^\d.]|$)/
+    ];
+    for (let i = 0; i < patterns.length; i++) {
+        const m = raw.match(patterns[i]);
+        if (!m) continue;
+        const lat = parseFloat(m[1]);
+        const lng = parseFloat(m[2]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+        if (Math.abs(lat) < 0.00001 && Math.abs(lng) < 0.00001) continue;
+        return { lat: lat, lng: lng };
+    }
+    return null;
+}
+
+function isShortMapsLink(text) {
+    return /maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\//i.test(String(text || ''));
+}
+
+async function applyMapsPasteText(text, btn) {
+    const statusPill = document.getElementById('gps-status-pill');
+    const input = document.getElementById('maps_paste_input');
+    const value = String(text || (input && input.value) || '').trim();
+    if (!value) {
+        window.alert('Paste a Google Maps link first.');
+        if (input) input.focus();
+        return false;
+    }
+
+    let coords = parseMapsLinkClient(value);
+    let mapsUrl = value;
+
+    if (!coords || isShortMapsLink(value)) {
+        if (btn) {
+            btn.disabled = true;
+            btn.dataset.prevLabel = btn.textContent;
+            btn.textContent = 'Reading link…';
+        }
+        try {
+            const csrf = getCsrfToken();
+            const res = await fetch('api/resolve_maps_link.php', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ text: value, csrf_token: csrf })
+            });
+            const data = await res.json().catch(function () { return null; });
+            if (!data || !data.ok) {
+                throw new Error((data && data.error) || 'Could not read Maps link');
+            }
+            coords = { lat: Number(data.latitude), lng: Number(data.longitude) };
+            if (data.location_link) mapsUrl = data.location_link;
+        } catch (err) {
+            window.alert(err.message || 'Could not read Maps link. Open Maps → Share → Copy link, then paste again.');
+            return false;
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = btn.dataset.prevLabel || 'Apply link';
+            }
+        }
+    }
+
+    if (!coords) {
+        window.alert('Could not read location from that text. Paste a full Google Maps share link.');
+        return false;
+    }
+
+    const linkInput = document.getElementById('location_link');
+    if (linkInput) linkInput.value = mapsUrl.indexOf('http') === 0
+        ? mapsUrl
+        : mapsLinkForCoords(coords.lat, coords.lng);
+
+    if (typeof window.resolveGpsPlace === 'function') {
+        await window.resolveGpsPlace(coords.lat, coords.lng, null);
+    } else {
+        applyGpsToForm(coords.lat, coords.lng, null, 'Maps link applied');
+    }
+
+    if (statusPill) {
+        statusPill.innerHTML = '✓ Maps link applied';
+        statusPill.style.color = '#15803d';
+        statusPill.style.backgroundColor = '#dcfce7';
+    }
+    if (typeof showAppToast === 'function') {
+        showAppToast('Location applied from Google Maps link', { duration: 3500 });
+    }
+    return true;
+}
+
+function initMapsLinkPaste() {
+    const applyBtn = document.querySelector('[data-apply-maps-link], #maps_paste_apply');
+    const input = document.getElementById('maps_paste_input');
+    if (!applyBtn && !input) return;
+
+    if (applyBtn && applyBtn.dataset.mapsBound !== '1') {
+        applyBtn.dataset.mapsBound = '1';
+        applyBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            applyMapsPasteText(input ? input.value : '', applyBtn);
+        });
+    }
+    if (input && input.dataset.mapsBound !== '1') {
+        input.dataset.mapsBound = '1';
+        input.addEventListener('paste', function () {
+            setTimeout(function () {
+                // Auto-apply after paste when link looks usable
+                const v = (input.value || '').trim();
+                if (v.length > 12 && (v.indexOf('http') === 0 || parseMapsLinkClient(v))) {
+                    applyMapsPasteText(v, applyBtn);
+                }
+            }, 50);
+        });
+        input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                applyMapsPasteText(input.value, applyBtn);
+            }
+        });
+    }
+}
+
+window.applyMapsPasteText = applyMapsPasteText;
+window.parseMapsLinkClient = parseMapsLinkClient;
 
 // -------------------------------------------------------------
 // Camera-only capture (no gallery) + Previews / Retake / Remove

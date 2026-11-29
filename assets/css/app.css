@@ -12271,6 +12271,68 @@ body.app-shell .btn-danger:hover {
     color: #64748b;
     line-height: 1.4;
 }
+.ie-template-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0 0 0.65rem !important;
+    font-size: 0.8rem !important;
+    color: #475569 !important;
+}
+.ie-leg {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+}
+.ie-leg-req {
+    background: #fca5a5;
+    color: #7f1d1d;
+    border-color: #f87171;
+}
+.ie-leg-opt {
+    background: #e2e8f0;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+.loc-maps-paste {
+    margin: 0.65rem 0 0.35rem;
+    padding: 0.65rem 0.7rem;
+    border: 1px dashed #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+.loc-maps-paste .form-label {
+    margin-bottom: 0.25rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #334155;
+}
+.loc-maps-paste-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: stretch;
+}
+.loc-maps-paste-row .form-control {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+.loc-maps-paste-row .btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+.loc-maps-paste-hint {
+    margin: 0.35rem 0 0;
+    font-size: 0.72rem;
+    color: #64748b;
+    line-height: 1.35;
+}
+
 .ie-export-hint {
     margin: 0 0 0.55rem !important;
     font-size: 0.84rem !important;

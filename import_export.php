@@ -145,8 +145,10 @@ require_once __DIR__ . '/includes/header.php';
             <p>
                 One template = <strong>store + freezer</strong> per row (no image columns — add photos later in the app).
                 Each row creates store profile, freezer Unique ID, and QR (auto if blank).
+                Store <strong>phone_number</strong> and <strong>sim_number</strong> (ICCID) are required.
             </p>
             <p class="ie-simple-actions">
+                <a href="import_export.php?action=template" class="btn btn-primary">Download Excel template</a>
                 <a href="import_export.php?action=template_csv" class="btn btn-outline">Download CSV template</a>
             </p>
             <form method="post" enctype="multipart/form-data" class="ie-simple-form">

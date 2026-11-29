@@ -35,21 +35,19 @@ class ImportExportService {
     public static function hubColumns(): array {
         return self::withoutIotColumns([
             // Filter sequence: Zone → State → City → PIN → location type
+            // location_code / outlet_id / unique_freezer_id / asset_tag_code → auto on import
             'zone',
             'state',
             'city',
             'pincode',
             'location_type',
-            'location_code',
             // Store identity
-            'outlet_id',
             'store_name',
             'customer_name',
             'distributor_name',
             'address',
-            'latitude',
-            'longitude',
-            'location_link', // optional Maps URL; blank → built from lat/lng
+            // Paste Google Maps share link only — lat/lng auto from link
+            'location_link',
             // Operator / compliance
             'contact_person',
             'phone_number',
@@ -57,22 +55,20 @@ class ImportExportService {
             'aadhar_number',
             'fssai_number',
             'gst_number',
-            'store_status', // store Active/Inactive (separate from freezer status)
-            // Full names in CSV; system maps to short codes for Unique ID (Deep Freezer→DF, Rockwell→RW)
+            'store_status',
+            // Full names; maps to codes (Deep Freezer→DF, Rockwell→RW). Unique ID + QR auto.
             'freezer_type',
             'company',
             'model_number',
             'installation_date',
-            'unique_freezer_id',
-            'asset_tag_code', // optional blank RO-… sticker; empty → auto QR tag after create
             'capacity_litres',
             'freezer_condition',
             'status',
+            // SIM ICCID always in template (required); company always Airtel (not a column)
+            'sim_number',
             // IoT device (optional — blank = no device; next phase)
             'iot_serial',
             'iot_imei',
-            'iot_sim_number',
-            'iot_sim_company',
             'iot_type',
             'iot_owner',
             'iot_model',
@@ -82,22 +78,18 @@ class ImportExportService {
 
     public static function sampleRows(): array {
         // Combined Store + Freezer hub samples (no image columns — photos via app later)
-        // Blank outlet_id / unique_freezer_id / asset_tag_code → auto
+        // location_code / outlet_id / unique_freezer_id / asset_tag_code → auto (not in template)
         $base = [
             'zone' => 'WEST',
             'state' => 'Gujarat',
             'city' => 'Ahmedabad',
             'pincode' => '380009',
             'location_type' => 'Retail Store',
-            'location_code' => 'AMD1',
-            'outlet_id' => '',
             'store_name' => 'Baskin Robbins - CG Road Hub',
             'customer_name' => 'Baskin Robbins India',
             'distributor_name' => '',
             'address' => 'Shop 12, CG Road',
-            'latitude' => '',
-            'longitude' => '',
-            'location_link' => '',
+            'location_link' => 'https://maps.google.com/?q=23.0338,72.5570',
             'contact_person' => 'Store Manager',
             'phone_number' => '9876543210',
             'email' => 'manager@example.com',
@@ -109,44 +101,36 @@ class ImportExportService {
             'company' => 'Rockwell',
             'model_number' => 'SFR550DDU',
             'installation_date' => date('Y-m-d'),
-            'unique_freezer_id' => '',
-            'asset_tag_code' => '',
             'capacity_litres' => '550',
             'freezer_condition' => 'WORKING CONDITION',
             'status' => 'Active',
+            'sim_number' => '89919225034008649389', // ICCID digits required; company always Airtel
             'iot_serial' => 'RF-IOT-99210',
             'iot_imei' => '864201048291048',
-            'iot_sim_number' => '8991000900123456789',
-            'iot_sim_company' => 'Jio',
             'iot_type' => 'Temperature & GPS',
             'iot_owner' => 'ReeferON Own Device',
             'iot_model' => 'RF-T100',
-            'notes' => 'Blank lat/lng = city GPS · blank IDs = auto · photos add later in app',
+            'notes' => 'phone + sim_number required · Airtel fixed · IDs/QR auto · photos later in app',
         ];
 
         $rows = [];
         $rows[] = $base;
 
         $row2 = $base;
-        $row2['outlet_id'] = ''; // after import #1, paste generated outlet_id to link same store
         $row2['iot_serial'] = 'RF-IOT-99211';
         $row2['iot_imei'] = '';
-        $row2['iot_sim_number'] = '8991000900123456790';
-        $row2['iot_sim_company'] = 'Airtel';
-        $row2['notes'] = '2nd freezer same store — set outlet_id after row1';
+        $row2['sim_number'] = '89919225034008649390';
+        $row2['notes'] = '2nd freezer — same store_name/city/PIN → reuse store; IDs auto';
         $rows[] = $row2;
 
         $row3 = $base;
         $row3['store_name'] = 'Baskin Robbins - SG Highway Hub';
         $row3['address'] = 'Near SG Highway';
         $row3['pincode'] = '380054';
-        $row3['location_code'] = 'AMD1';
-        $row3['outlet_id'] = '';
+        $row3['sim_number'] = '89919225034008649391';
         $row3['iot_serial'] = 'RF-IOT-99212';
         $row3['iot_imei'] = '';
-        $row3['iot_sim_number'] = '8991000900123456791';
-        $row3['iot_sim_company'] = 'VI';
-        $row3['notes'] = 'New store → auto outlet_id e.g. AMD1-380054-0001';
+        $row3['notes'] = 'New store — location_code + outlet_id + Unique ID + QR auto';
         $rows[] = $row3;
 
         return $rows;
@@ -164,16 +148,12 @@ class ImportExportService {
             'city',
             'pincode',
             'location_type',
-            'location_code', // used to build outlet_id when blank
-            // Store identity (blank outlet_id → e.g. AMD1-380009-0001)
-            'outlet_id',
+            // location_code + outlet_id auto
             'store_name',
             'customer_name',
             'distributor_name',
             'address',
-            // GPS / maps
-            'latitude',
-            'longitude',
+            // Google Maps share link only (lat/lng derived automatically)
             'location_link',
             // Operator / compliance
             'contact_person',
@@ -187,32 +167,27 @@ class ImportExportService {
             'image_store_front',
             'image_aadhar_card',
             'image_aadhar_back',
-            // Optional — if blank, import still creates freezer + QR with defaults
+            // Freezer — Unique ID + QR auto
             'freezer_type',
             'company',
             'model_number',
-            'unique_freezer_id',
-            'asset_tag_code', // existing blank RO-… sticker; blank → auto new QR tag
             'image_left_side',
         ];
     }
 
     public static function freezerColumns(): array {
         return [
-            // Filter / link by location + store
+            // Filter / link by location + store (location_code / outlet_id / unique_freezer_id auto)
             'zone',
             'state',
             'city',
             'pincode',
-            'location_code',
-            'outlet_id',
             'store_name',
-            // Freezer ID sequence
+            // Freezer specs
             'freezer_type',
             'company',
             'model_number',
             'installation_date',
-            'unique_freezer_id',
             'capacity_litres',
             'freezer_condition',
             'status',
@@ -257,6 +232,29 @@ class ImportExportService {
             fputcsv($out, $line);
         }
         fclose($out);
+    }
+
+    /** Columns the filler must complete for a valid profile row. */
+    public static function hubRequiredColumns(): array {
+        return [
+            'zone',
+            'city',
+            'pincode',
+            'store_name',
+            'address',
+            'location_link',
+            'phone_number',
+            'freezer_type',
+            'company',
+            'model_number',
+            'installation_date',
+            'sim_number', // ICCID digits (SIM company always Airtel)
+        ];
+    }
+
+    /** Import Excel header colors: coral = required, gray = optional. */
+    public static function templateColumnSection(string $col): string {
+        return in_array($col, self::hubRequiredColumns(), true) ? 'required' : 'optional';
     }
 
     public static function hubColumnSection(string $col): string {
@@ -383,21 +381,22 @@ class ImportExportService {
     /** Combined Store + Freezer hub template (IoT columns only when enabled). */
     public static function streamTemplate(): void {
         $name = AppConfig::IOT_ENABLED
-            ? 'reeferon_hub_store_freezer_iot_template_v3.xlsx'
-            : 'reeferon_hub_store_freezer_template_v3.xlsx';
+            ? 'reeferon_hub_store_freezer_iot_template_v4.xlsx'
+            : 'reeferon_hub_store_freezer_template_v4.xlsx';
         self::streamXlsx(
             $name,
             self::hubColumns(),
             self::sampleRows(),
-            [self::class, 'hubColumnSection']
+            // One header color for all columns (no required/optional split)
+            static fn () => 'store'
         );
     }
 
     /** Same columns as hub Excel, plain CSV for direct import. */
     public static function streamTemplateCsv(): void {
         $name = AppConfig::IOT_ENABLED
-            ? 'reeferon_hub_store_freezer_iot_template_v3.csv'
-            : 'reeferon_hub_store_freezer_template_v3.csv';
+            ? 'reeferon_hub_store_freezer_iot_template_v4.csv'
+            : 'reeferon_hub_store_freezer_template_v4.csv';
         self::streamCsv(
             $name,
             self::hubColumns(),
@@ -413,15 +412,11 @@ class ImportExportService {
             'city' => 'Ahmedabad',
             'pincode' => '380009',
             'location_type' => 'Retail Store',
-            'location_code' => 'AMD1',
-            'outlet_id' => '', // blank → auto e.g. AMD1-380009-0001
             'store_name' => 'Baskin Robbins - CG Road Hub',
             'customer_name' => 'Baskin Robbins India',
             'distributor_name' => '',
             'address' => 'Shop 12, CG Road',
-            'latitude' => '', // blank → city-center GPS
-            'longitude' => '',
-            'location_link' => '', // blank → auto Maps URL from lat/lng
+            'location_link' => 'https://maps.google.com/?q=23.0338,72.5570',
             'contact_person' => 'Store Manager',
             'phone_number' => '9876543210',
             'email' => 'manager@example.com',
@@ -432,12 +427,10 @@ class ImportExportService {
             'image_store_front' => 'store_cg_road_front.jpg',
             'image_aadhar_card' => 'manager_aadhar_front.jpg',
             'image_aadhar_back' => 'manager_aadhar_back.jpg',
-            'freezer_type' => 'Deep Freezer', // blank → Deep Freezer
-            'company' => 'Rockwell',         // blank → Rockwell
-            'model_number' => 'SFR550DDU',  // blank → SFR550DDU
-            'unique_freezer_id' => '',      // blank → auto Unique ID + QR
-            'asset_tag_code' => '',         // blank → auto RO-{ZONE}-###### QR tag
-            'image_left_side' => '',        // blank → reuse store front photo
+            'freezer_type' => 'Deep Freezer',
+            'company' => 'Rockwell',
+            'model_number' => 'SFR550DDU',
+            'image_left_side' => '',
         ]];
     }
 
@@ -467,20 +460,17 @@ class ImportExportService {
                 'state' => 'Gujarat',
                 'city' => 'Ahmedabad',
                 'pincode' => '380009',
-                'location_code' => '',
-                'outlet_id' => '',
                 'store_name' => 'Baskin Robbins - Sample Hub' . ($i > 1 ? ' ' . $i : ''),
                 'freezer_type' => 'Deep Freezer',
                 'company' => 'Rockwell',
                 'model_number' => 'SFR550DDU',
                 'installation_date' => date('Y-m-d'),
-                'unique_freezer_id' => '', // blank → auto random unit seq
                 'capacity_litres' => '550',
                 'freezer_condition' => 'WORKING CONDITION',
                 'status' => 'Active',
                 'image_left_side' => "freezer_{$i}_left.jpg",
                 'image_right_side' => "freezer_{$i}_right.jpg",
-                'notes' => 'Filter zone/state/city · blank outlet_id ok if store exists by name match later · photos in uploads/import/',
+                'notes' => 'IDs auto · match store by name/city/PIN · photos in uploads/import/',
             ];
         }
         self::streamXlsx(
@@ -488,7 +478,7 @@ class ImportExportService {
             self::freezerColumns(),
             $rows,
             static function (string $col): string {
-                if (in_array($col, ['zone', 'state', 'city', 'pincode', 'location_code', 'outlet_id', 'store_name'], true)) {
+                if (in_array($col, ['zone', 'state', 'city', 'pincode', 'store_name'], true)) {
                     return 'store';
                 }
                 if ($col === 'notes') {
@@ -889,6 +879,14 @@ class ImportExportService {
         if (!preg_match('/^\d{6}$/', $pincode)) {
             throw new Exception('pincode must be 6 digits.');
         }
+        $phoneDigits = preg_replace('/\D/', '', (string)($row['phone_number'] ?? ''));
+        if (strlen($phoneDigits) > 10) {
+            $phoneDigits = substr($phoneDigits, -10);
+        }
+        if (!preg_match('/^[6-9]\d{9}$/', $phoneDigits)) {
+            throw new Exception('phone_number (store) is required — 10-digit mobile.');
+        }
+        $row['phone_number'] = $phoneDigits;
 
         if ($freezerTypeRaw === '') {
             $freezerTypeRaw = 'Deep Freezer';
@@ -972,11 +970,23 @@ class ImportExportService {
             throw new Exception($e->getMessage());
         }
 
-        // Lat/lng: use CSV when set; for new stores blank → city-center; never wipe existing GPS on re-import
+        // Lat/lng: prefer pasted Google Maps link; CSV lat/lng optional; blank → city-center
         $latIn = trim((string)($row['latitude'] ?? ''));
         $lngIn = trim((string)($row['longitude'] ?? ''));
         $lat = $latIn !== '' ? (float)$latIn : null;
         $lng = $lngIn !== '' ? (float)$lngIn : null;
+        $mapsLinkIn = trim((string)($row['location_link'] ?? ''));
+        if (($lat === null || $lng === null) && $mapsLinkIn !== '') {
+            $parsedMaps = \App\Services\MapsLocationParser::parse($mapsLinkIn);
+            if ($parsedMaps) {
+                $lat = $parsedMaps['lat'];
+                $lng = $parsedMaps['lng'];
+                if (!empty($parsedMaps['url'])) {
+                    $mapsLinkIn = $parsedMaps['url'];
+                    $row['location_link'] = $mapsLinkIn;
+                }
+            }
+        }
         $gpsAccuracy = null;
         $keepExistingGps = false;
         if (($lat === null || $lng === null) && $existingStore) {
@@ -1070,11 +1080,20 @@ class ImportExportService {
             'created_by' => $createdBy,
             'asset_tag_code' => $assetTagCode !== '' ? $assetTagCode : null,
         ];
+
+        // SIM: ICCID digits required; company always same (Airtel)
+        $iccid = preg_replace('/\D/', '', (string)($row['sim_number'] ?? $row['iot_sim_number'] ?? ''));
+        if ($iccid === '' || strlen($iccid) < 10) {
+            throw new Exception('sim_number (SIM ICCID) is required — digits only.');
+        }
+        $freezerPayload['sim_number'] = $iccid;
+        $freezerPayload['sim_company'] = \App\Config\AppConfig::DEFAULT_SIM_COMPANY;
+
         if ($iotEnabled) {
             $freezerPayload['iot_serial'] = trim($row['iot_serial'] ?? '');
             $freezerPayload['iot_imei'] = trim($row['iot_imei'] ?? '');
-            $freezerPayload['iot_sim_number'] = trim($row['iot_sim_number'] ?? '');
-            $freezerPayload['iot_sim_company'] = trim($row['iot_sim_company'] ?? '');
+            $freezerPayload['iot_sim_number'] = $iccid;
+            $freezerPayload['iot_sim_company'] = \App\Config\AppConfig::DEFAULT_SIM_COMPANY;
             $freezerPayload['iot_type'] = trim($row['iot_type'] ?? '') !== '' ? trim($row['iot_type']) : 'Temperature & GPS';
             $freezerPayload['iot_owner'] = trim($row['iot_owner'] ?? '') !== '' ? trim($row['iot_owner']) : 'ReeferON Own Device';
             $freezerPayload['iot_model'] = trim($row['iot_model'] ?? '') !== '' ? trim($row['iot_model']) : 'RF-T100';

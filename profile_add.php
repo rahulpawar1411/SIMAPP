@@ -4,12 +4,32 @@ require_once __DIR__ . '/vendor/autoload.php';
 use App\Services\AuthService;
 use App\Services\FileUploadService;
 use App\Services\KycScanGate;
+use App\Services\MapsLocationParser;
 use App\Config\AppConfig;
 use App\Models\MasterData;
 use App\Models\Store;
 use App\Models\Freezer;
 use App\Models\FreezerLifecycle;
 use App\Models\AssetTag;
+
+/** Fill hidden lat/lng from pasted Google Maps link when user did not type coordinates. */
+function hydrateCoordsFromMapsLink(): void {
+    $lat = trim((string)($_POST['latitude'] ?? ''));
+    $lng = trim((string)($_POST['longitude'] ?? ''));
+    $link = trim((string)($_POST['location_link'] ?? ''));
+    $paste = trim((string)($_POST['maps_paste'] ?? ''));
+    $source = $link !== '' ? $link : $paste;
+    if (($lat === '' || $lng === '') && $source !== '') {
+        $parsed = MapsLocationParser::parse($source);
+        if ($parsed) {
+            $_POST['latitude'] = (string)$parsed['lat'];
+            $_POST['longitude'] = (string)$parsed['lng'];
+            if (!empty($parsed['url'])) {
+                $_POST['location_link'] = $parsed['url'];
+            }
+        }
+    }
+}
 
 AuthService::requireRole(['super_admin', 'technician']);
 $currentUser = AuthService::currentUser();
@@ -138,6 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($amcMode && $amcFreezer) {
         // ——— AMC verify on same store-registration form ———
         try {
+            hydrateCoordsFromMapsLink();
             $userId = (int)($currentUser['id'] ?? 0);
             $outletAnswer = strtolower(trim((string)($_POST['outlet_change_answer'] ?? '')));
             if ($outletAnswer === '') {
@@ -152,10 +173,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $lat = trim((string)($_POST['latitude'] ?? ''));
             $lng = trim((string)($_POST['longitude'] ?? ''));
             if ($lat === '' || $lng === '' || !is_numeric($lat) || !is_numeric($lng)) {
-                throw new Exception('Please save your current location before continuing.');
+                throw new Exception('Paste a Google Maps link (Apply link) or save your current location before continuing.');
             }
             if ((float)$lat < -90 || (float)$lat > 90 || (float)$lng < -180 || (float)$lng > 180) {
-                throw new Exception('Location coordinates look invalid. Please save location again.');
+                throw new Exception('Location coordinates look invalid. Paste Maps link again or save GPS.');
             }
 
             $requiredText = [
@@ -284,6 +305,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } else {
         try {
+            hydrateCoordsFromMapsLink();
             $postTagCode = strtoupper(trim((string)($_POST['asset_tag_code'] ?? '')));
             if ($postTagCode === '') {
                 throw new Exception('Scan a blank QR tag first, then fill store & freezer details.');
@@ -303,7 +325,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'pincode' => 'PIN code',
                 'zone' => 'Zone',
                 'freezer_type' => 'Freezer type',
-                'company_code' => 'Company / series',
                 'model_number' => 'Model number',
                 'installation_date' => 'Installation date',
             ];
@@ -311,6 +332,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (trim((string)($_POST[$key] ?? '')) === '') {
                     throw new Exception("{$label} is required.");
                 }
+            }
+            $companyTyped = trim((string)($_POST['company'] ?? $_POST['company_code'] ?? ''));
+            if ($companyTyped === '') {
+                throw new Exception('Company / series is required.');
             }
             if (!preg_match('/^\d{6}$/', trim((string)($_POST['pincode'] ?? '')))) {
                 throw new Exception('Enter a valid 6-digit PIN code.');
@@ -422,8 +447,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]));
 
             // 3. Freezer ID inputs (store PIN + freezer specs → Unique ID → QR)
-            $freezerType = $_POST['freezer_type'] ?? 'DF';
-            $companyCode = $_POST['company_code'] ?? 'RW';
+            // Typing allowed: full name (Deep Freezer / Rockwell) or code (DF / RW)
+            $freezerType = MasterData::resolveFreezerTypeCode(trim((string)($_POST['freezer_type'] ?? 'Deep Freezer'))) ?: 'DF';
+            $companyCode = MasterData::resolveBrandCode(trim((string)($_POST['company'] ?? $_POST['company_code'] ?? 'Rockwell'))) ?: 'RW';
             $modelNumber = $_POST['model_number'] ?? '';
             $pincode = $_POST['pincode'] ?? '';
             $locationCode = MasterData::resolveLocationCodeForCity(
@@ -455,8 +481,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'image_iot_device' => $imgIotResult ? $imgIotResult['path'] : null,
                 'image_sim' => $imgSimResult ? $imgSimResult['path'] : null,
                 'image_sim_back' => null,
-                'sim_number' => trim((string)($_POST['sim_number'] ?? '')) ?: null,
-                'sim_company' => trim((string)($_POST['sim_company'] ?? '')) ?: null,
+                'sim_number' => (static function () {
+                    $d = preg_replace('/\D/', '', (string)($_POST['sim_number'] ?? ''));
+                    return $d !== '' ? $d : AppConfig::DEFAULT_SIM_NUMBER;
+                })(),
+                'sim_company' => AppConfig::DEFAULT_SIM_COMPANY,
                 'status' => $_POST['freezer_status'] ?? 'Active',
                 'notes' => $_POST['notes'] ?? '',
                 'created_by' => $currentUser['id'],
@@ -642,10 +671,21 @@ if ($amcMode && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             </div>
                             <p class="loc-save-panel-desc">
                                 <?= $amcMode
-                                    ? 'After answering outlet change, save live GPS — address, city and PIN auto-fill.'
-                                    : 'Save live GPS first — address, city &amp; PIN auto-fill.' ?>
+                                    ? 'Paste a Google Maps link, or save live GPS — address, city and PIN auto-fill.'
+                                    : 'Paste a Google Maps share link (no need to type lat/lng), or save live GPS.' ?>
                             </p>
                         </div>
+                    </div>
+                    <div class="loc-maps-paste" id="loc-maps-paste">
+                        <label class="form-label" for="maps_paste_input">Google Maps link</label>
+                        <div class="loc-maps-paste-row">
+                            <input type="url" id="maps_paste_input" class="form-control" inputmode="url" autocomplete="off"
+                                   placeholder="Paste Google Maps link here…">
+                            <button type="button" class="btn btn-primary" id="maps_paste_apply" data-apply-maps-link>
+                                Apply link
+                            </button>
+                        </div>
+                        <p class="loc-maps-paste-hint">Google Maps → Share → Copy link → paste here</p>
                     </div>
                     <div class="loc-save-panel-actions">
                         <button type="button" class="btn btn-success loc-save-btn" data-save-current-location
@@ -934,25 +974,43 @@ if ($amcMode && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     <tr>
                         <th><label class="form-label required" for="freezer_type">Freezer type</label></th>
                         <td>
-                            <select id="freezer_type" name="freezer_type" class="form-select" required>
+                            <?php
+                            $ftPost = trim((string)($_POST['freezer_type'] ?? 'Deep Freezer'));
+                            if ($ftPost === '' || strtoupper($ftPost) === 'DF') {
+                                $ftPost = 'Deep Freezer';
+                            }
+                            ?>
+                            <input type="text" id="freezer_type" name="freezer_type" class="form-control"
+                                   list="freezer-type-list" required autocomplete="off"
+                                   placeholder="Type e.g. Deep Freezer"
+                                   value="<?= htmlspecialchars($ftPost) ?>">
+                            <datalist id="freezer-type-list">
                                 <?php foreach ($freezerTypes as $ft): ?>
-                                    <option value="<?= htmlspecialchars($ft['code']) ?>" <?= (($_POST['freezer_type'] ?? 'DF') === $ft['code']) ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($ft['name']) ?> (<?= htmlspecialchars($ft['code']) ?>)
-                                    </option>
+                                    <option value="<?= htmlspecialchars($ft['name']) ?>"><?= htmlspecialchars($ft['code']) ?></option>
                                 <?php endforeach; ?>
-                            </select>
+                            </datalist>
+                            <span class="form-hint">Default: Deep Freezer — type or pick</span>
                         </td>
                     </tr>
                     <tr>
                         <th><label class="form-label required" for="company_code">Brand / company</label></th>
                         <td>
-                            <select id="company_code" name="company_code" class="form-select" required>
+                            <?php
+                            $coPost = trim((string)($_POST['company'] ?? $_POST['company_code'] ?? 'Rockwell'));
+                            if ($coPost === '' || strtoupper($coPost) === 'RW') {
+                                $coPost = 'Rockwell';
+                            }
+                            ?>
+                            <input type="text" id="company_code" name="company" class="form-control"
+                                   list="company-list" required autocomplete="off"
+                                   placeholder="Type e.g. Rockwell"
+                                   value="<?= htmlspecialchars($coPost) ?>">
+                            <datalist id="company-list">
                                 <?php foreach ($brands as $b): ?>
-                                    <option value="<?= htmlspecialchars($b['code']) ?>" <?= (($_POST['company_code'] ?? 'RW') === $b['code']) ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($b['name']) ?> (<?= htmlspecialchars($b['code']) ?>)
-                                    </option>
+                                    <option value="<?= htmlspecialchars($b['name']) ?>"><?= htmlspecialchars($b['code']) ?></option>
                                 <?php endforeach; ?>
-                            </select>
+                            </datalist>
+                            <span class="form-hint">Default: Rockwell — type or pick</span>
                         </td>
                     </tr>
                     <tr>
@@ -1142,28 +1200,24 @@ if ($amcMode && $_SERVER['REQUEST_METHOD'] === 'POST') {
             <fieldset class="form-subsection">
                 <legend>
                     SIM Installation
-                    <span>Number + one photo of SIM / ICCID</span>
+                    <span>ICCID digits + photo · company fixed <?= htmlspecialchars(AppConfig::DEFAULT_SIM_COMPANY) ?></span>
                 </legend>
                 <table class="form-table" style="margin-bottom:0;">
                     <tr>
-                        <th><label class="form-label" for="sim_number">SIM number</label></th>
+                        <th><label class="form-label" for="sim_number">ICCID / SIM number</label></th>
                         <td>
                             <input type="text" id="sim_number" name="sim_number" class="form-control"
-                                   placeholder="<?= htmlspecialchars(AppConfig::DEFAULT_SIM_NUMBER) ?>" maxlength="40"
-                                   value="<?= htmlspecialchars($_POST['sim_number'] ?? AppConfig::DEFAULT_SIM_NUMBER) ?>" inputmode="numeric">
+                                   placeholder="<?= htmlspecialchars(AppConfig::DEFAULT_SIM_NUMBER) ?>" maxlength="22"
+                                   pattern="[0-9]{18,22}" inputmode="numeric" autocomplete="off"
+                                   value="<?= htmlspecialchars(preg_replace('/\D/', '', (string)($_POST['sim_number'] ?? AppConfig::DEFAULT_SIM_NUMBER))) ?>">
+                            <span class="form-hint">Digits only · default prefilled · edit if different</span>
+                            <input type="hidden" name="sim_company" value="<?= htmlspecialchars(AppConfig::DEFAULT_SIM_COMPANY) ?>">
                         </td>
                     </tr>
                     <tr>
-                        <th><label class="form-label" for="sim_company">SIM company</label></th>
+                        <th><span class="form-label">SIM company</span></th>
                         <td>
-                            <select id="sim_company" name="sim_company" class="form-select">
-                                <?php
-                                $simCo = $_POST['sim_company'] ?? AppConfig::DEFAULT_SIM_COMPANY;
-                                foreach (['' => 'Select operator', 'Jio' => 'Jio', 'Airtel' => 'Airtel', 'VI' => 'VI', 'BSNL' => 'BSNL', 'Other' => 'Other'] as $val => $label):
-                                ?>
-                                    <option value="<?= htmlspecialchars($val) ?>" <?= $simCo === $val ? 'selected' : '' ?>><?= htmlspecialchars($label) ?></option>
-                                <?php endforeach; ?>
-                            </select>
+                            <input type="text" class="form-control form-control-display" value="<?= htmlspecialchars(AppConfig::DEFAULT_SIM_COMPANY) ?>" readonly tabindex="-1">
                         </td>
                     </tr>
                     <tr class="form-row-photos">

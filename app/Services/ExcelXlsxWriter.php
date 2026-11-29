@@ -94,10 +94,14 @@ class ExcelXlsxWriter {
 
     private function styleIndexForSection(string $section): int {
         return match ($section) {
-            'store' => 1,
-            'freezer' => 2,
-            'iot' => 3,
-            default => 4, // notes / other
+            // Import template: required (coral) vs optional (light gray)
+            'required' => 1,
+            'optional' => 2,
+            // Export / section colors
+            'store' => 3,
+            'freezer' => 4,
+            'iot' => 5,
+            default => 6, // notes / other
         };
     }
 
@@ -154,23 +158,28 @@ class ExcelXlsxWriter {
     }
 
     private function styles(): string {
-        // fills: 0 none, 1 gray125 (required), 2 store blue, 3 freezer amber, 4 iot green, 5 notes gray
+        // fills: 0 none, 1 gray125, 2 required coral, 3 optional gray,
+        //        4 store blue, 5 freezer amber, 6 iot green, 7 notes gray
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="5">'
+            . '<fonts count="7">'
             . '<font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>'
+            . '<font><b/><sz val="11"/><color rgb="FF7F1D1D"/><name val="Calibri"/><family val="2"/></font>'
+            . '<font><b/><sz val="11"/><color rgb="FF475569"/><name val="Calibri"/><family val="2"/></font>'
             . '<font><b/><sz val="11"/><color rgb="FF1E3A8A"/><name val="Calibri"/><family val="2"/></font>'
             . '<font><b/><sz val="11"/><color rgb="FF78350F"/><name val="Calibri"/><family val="2"/></font>'
             . '<font><b/><sz val="11"/><color rgb="FF14532D"/><name val="Calibri"/><family val="2"/></font>'
             . '<font><b/><sz val="11"/><color rgb="FF334155"/><name val="Calibri"/><family val="2"/></font>'
             . '</fonts>'
-            . '<fills count="6">'
+            . '<fills count="8">'
             . '<fill><patternFill patternType="none"/></fill>'
             . '<fill><patternFill patternType="gray125"/></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FFFCA5A5"/></patternFill></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FF93C5FD"/></patternFill></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FFFCD34D"/></patternFill></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FF86EFAC"/></patternFill></fill>'
-            . '<fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FFCBD5E1"/></patternFill></fill>'
             . '</fills>'
             . '<borders count="2">'
             . '<border><left/><right/><top/><bottom/><diagonal/></border>'
@@ -183,12 +192,14 @@ class ExcelXlsxWriter {
             . '</border>'
             . '</borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="5">'
+            . '<cellXfs count="7">'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
             . '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
             . '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
             . '<xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
             . '<xf numFmtId="0" fontId="4" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="5" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="6" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
             . '</cellXfs>'
             . '</styleSheet>';
     }
