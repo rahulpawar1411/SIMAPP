@@ -1,10 +1,10 @@
-<?php
+﻿<?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
 
     $cols = [
         'sim_number' => "ALTER TABLE `freezers` ADD COLUMN `sim_number` VARCHAR(40) NULL AFTER `notes`",

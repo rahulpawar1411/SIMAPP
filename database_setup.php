@@ -1,20 +1,26 @@
-<?php
+﻿<?php
 // Database Installer and Migrator for Freezer / Store Profile Management System
 
 require_once __DIR__ . '/vendor/autoload.php';
 
-$host = '127.0.0.1';
-$port = 3306;
-$user = 'root';
-$pass = '';
+if (!class_exists(App\Config\AppConfig::class)) {
+    exit("Config not found.\n");
+}
+$host = \App\Config\AppConfig::DB_HOST;
+$port = \App\Config\AppConfig::DB_PORT;
+$user = \App\Config\AppConfig::DB_USER;
+$pass = \App\Config\AppConfig::DB_PASS;
+$dbName = \App\Config\AppConfig::DB_NAME;
 
-echo "Connecting to MySQL server at {$host}:{$port}...\n";
+echo "Connecting to MySQL server at {$host}:{$port} DB: {$dbName}...\n";
 
 try {
     $pdo = new PDO("mysql:host={$host};port={$port}", $user, $pass, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     ]);
+    $pdo->exec("CREATE DATABASE IF NOT EXISTS `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    $pdo->exec("USE `{$dbName}`");
     echo "Connected successfully to MySQL.\n";
 
     // Read schema.sql
@@ -40,7 +46,7 @@ try {
         }
     }
 
-    echo "Database `freezer_management` created and tables migrated successfully!\n";
+    echo "Database `{$dbName}` created and tables migrated successfully!\n";
     echo "Default User Created:\n";
     echo "  - Super Admin: admin@reeferon.com / {$demoPassword}\n";
 

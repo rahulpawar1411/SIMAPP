@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Undo a recent action from the toast Undo button.
  * Expects JSON or form POST with token + csrf_token.

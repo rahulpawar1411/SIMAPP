@@ -1,7 +1,7 @@
-<?php
+﻿<?php
 namespace App\Services;
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use PDO;
 use InvalidArgumentException;
 
@@ -73,7 +73,7 @@ class FreezerIdGenerator {
      */
     public static function nextSequentialUnitSequence(?string $zone = null, ?int $excludeId = null): string {
         $prefix = self::zoneUnitPrefix($zone);
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $sql = "SELECT `unit_sequence`
                 FROM `freezers`
                 WHERE `unit_sequence` REGEXP :re";
@@ -192,7 +192,7 @@ class FreezerIdGenerator {
      * Checks if a freezer ID already exists in the database.
      */
     public static function isDuplicate(string $freezerId, ?int $excludeId = null): bool {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $sql = "SELECT COUNT(*) FROM `freezers` WHERE `unique_freezer_id` = :fid";
         $params = ['fid' => trim($freezerId)];
 
@@ -214,7 +214,7 @@ class FreezerIdGenerator {
         if ($seq === '') {
             return false;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $sql = "SELECT COUNT(*) FROM `freezers` WHERE UPPER(`unit_sequence`) = :seq";
         $params = ['seq' => $seq];
 

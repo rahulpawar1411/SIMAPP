@@ -1,8 +1,7 @@
-<?php
+﻿<?php
 namespace App\Models;
 
 use App\Config\AppConfig;
-use App\Config\Database;
 use PDO;
 
 /**
@@ -27,7 +26,7 @@ class RoleAccess {
         if (self::$ensured) {
             return;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $pdo->exec(
             "CREATE TABLE IF NOT EXISTS `role_access` (
                 `role` VARCHAR(32) NOT NULL,
@@ -65,7 +64,7 @@ class RoleAccess {
         }
         $done = true;
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $stmt = $pdo->prepare('SELECT `permissions` FROM `role_access` WHERE `role` = :r LIMIT 1');
             $stmt->execute(['r' => AppConfig::ROLE_SUPER_ADMIN]);
             $raw = $stmt->fetchColumn();
@@ -125,7 +124,7 @@ class RoleAccess {
             $defaults = User::normalizePermissions(null, $role);
             $defaultFeatures = $defaults['features'] ?? User::defaultFeaturesForRole($role);
 
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $stmt = $pdo->prepare('SELECT `permissions` FROM `role_access` WHERE `role` = :r LIMIT 1');
             $stmt->execute(['r' => $role]);
             $raw = $stmt->fetchColumn();
@@ -270,7 +269,7 @@ class RoleAccess {
         if (!in_array($role, AppConfig::allowedRoles(), true)) {
             $role = AppConfig::ROLE_TECHNICIAN;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare('SELECT `role_name`, `description` FROM `role_access` WHERE `role` = :r LIMIT 1');
         $stmt->execute(['r' => $role]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -284,7 +283,7 @@ class RoleAccess {
 
     /** Insert default matrix for any role not yet saved. */
     private static function seedMissingDefaults(): void {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         foreach (AppConfig::allowedRoles() as $role) {
             $stmt = $pdo->prepare('SELECT 1 FROM `role_access` WHERE `role` = :r LIMIT 1');
             $stmt->execute(['r' => $role]);
@@ -308,7 +307,7 @@ class RoleAccess {
         if (!in_array($role, AppConfig::allowedRoles(), true)) {
             $role = AppConfig::ROLE_TECHNICIAN;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare('SELECT `permissions` FROM `role_access` WHERE `role` = :r LIMIT 1');
         $stmt->execute(['r' => $role]);
         $raw = $stmt->fetchColumn();
@@ -322,7 +321,7 @@ class RoleAccess {
             return [];
         }
         User::ensurePermissionsOverrideColumn();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare(
             'SELECT `id`, `name`, `email`, `role`, `status`, `permissions`, `permissions_override`
              FROM `users`
@@ -392,7 +391,7 @@ class RoleAccess {
         if ($description === '') {
             $description = self::defaultDescription($role);
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare(
             'INSERT INTO `role_access` (`role`, `permissions`, `role_name`, `description`)
              VALUES (:r, :p, :n, :d)
@@ -435,7 +434,7 @@ class RoleAccess {
         $norm = User::normalizePermissions($perms, $role);
         $json = User::encodePermissions($norm);
         User::ensurePermissionsOverrideColumn();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare(
             'UPDATE `users` SET `permissions` = :p, `permissions_override` = 1 WHERE `id` = :id'
         );
@@ -453,7 +452,7 @@ class RoleAccess {
         $role = (string)($user['role'] ?? AppConfig::ROLE_TECHNICIAN);
         $json = User::encodePermissions(self::forRole($role));
         User::ensurePermissionsOverrideColumn();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare(
             'UPDATE `users` SET `permissions` = :p, `permissions_override` = 0 WHERE `id` = :id'
         );

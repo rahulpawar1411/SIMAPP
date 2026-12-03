@@ -1,14 +1,14 @@
-<?php
+﻿<?php
 /**
  * One-shot: seed 2 pending AMC notifications for Notifications menu testing.
  * Run: php scripts/seed_sample_notifications.php
  */
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Models\AppNotification;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $row = $pdo->query("
     SELECT f.id, f.unique_freezer_id, f.store_id,
            s.store_name, s.outlet_id, s.address, s.city, s.state, s.pincode,

@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Freezer Profiles list (Assets).
  * Search, filters, export, and mobile card layout.

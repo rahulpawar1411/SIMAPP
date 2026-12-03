@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Bulk hub stickers — same style as blank QR / profile reprint:
  * Logo + QR + tag code only, 4 per A4.
@@ -6,7 +6,7 @@
 require_once __DIR__ . '/vendor/autoload.php';
 
 use App\Services\AuthService;
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Services\QRCodeService;
 use App\Models\AssetTag;
 
@@ -18,7 +18,7 @@ $status = trim((string)($_GET['status'] ?? ''));
 $q = trim((string)($_GET['q'] ?? ''));
 $limit = min(500, max(1, (int)($_GET['limit'] ?? 500)));
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $where = ['1=1'];
 $params = [];
 

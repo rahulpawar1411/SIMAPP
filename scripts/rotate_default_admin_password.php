@@ -1,17 +1,16 @@
-<?php
+﻿<?php
 /**
  * Set accounts still on ReeferON@2026 back to AppConfig::DEFAULT_ADMIN_PASSWORD (Admin@123).
  */
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Config\AppConfig;
-use App\Config\Database;
 use App\Services\PasswordService;
 
 $old = 'ReeferON@2026';
 $new = AppConfig::DEFAULT_ADMIN_PASSWORD;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $rows = $pdo->query('SELECT id, email, password FROM users')->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
 $updated = 0;

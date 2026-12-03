@@ -1,7 +1,6 @@
-<?php
+﻿<?php
 namespace App\Models;
 
-use App\Config\Database;
 use App\Config\AppConfig;
 use PDO;
 use Exception;
@@ -29,7 +28,7 @@ class FieldTask {
         if (self::$tableReady) {
             return;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $pdo->exec("
             CREATE TABLE IF NOT EXISTS `field_tasks` (
                 `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -58,7 +57,7 @@ class FieldTask {
             return 0;
         }
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $zone = strtoupper(trim($zone));
             if ($zone !== '' && in_array($zone, AppConfig::zones(), true)) {
                 $st = $pdo->prepare(
@@ -83,7 +82,7 @@ class FieldTask {
             return 0;
         }
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $zone = strtoupper(trim($zone));
             if ($zone !== '' && in_array($zone, AppConfig::zones(), true)) {
                 $st = $pdo->prepare(
@@ -160,7 +159,7 @@ class FieldTask {
             }
             $p = self::progress($task);
             if ($p['is_complete']) {
-                $pdo = Database::getConnection();
+                $pdo = AppConfig::getConnection();
                 $st = $pdo->prepare("UPDATE `field_tasks` SET `status` = 'done' WHERE `id` = :id AND `status` = 'open'");
                 $st->execute(['id' => $taskId]);
             }
@@ -171,7 +170,7 @@ class FieldTask {
 
     public static function findById(int $id): ?array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $st = $pdo->prepare(
             "SELECT t.*, u.`name` AS user_name, u.`email` AS user_email, u.`zone` AS user_zone
              FROM `field_tasks` t
@@ -188,7 +187,7 @@ class FieldTask {
      */
     public static function listAll(string $status = '', string $zone = '', ?int $userId = null): array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $where = ['1=1'];
         $params = [];
         if ($status !== '' && in_array($status, ['open', 'done', 'cancelled'], true)) {
@@ -268,7 +267,7 @@ class FieldTask {
         if ($userId < 1 || $zone === '' || !in_array($zone, AppConfig::zones(), true)) {
             return null;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $st = $pdo->prepare(
             "SELECT t.*, u.`name` AS user_name
              FROM `field_tasks` t
@@ -323,7 +322,7 @@ class FieldTask {
         $storesBase = self::countStoresForUser($userId, $zone);
         $freezersBase = self::countFreezersForUser($userId, $zone);
 
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $st = $pdo->prepare("
             INSERT INTO `field_tasks`
                 (`zone`, `assigned_user_id`, `store_target`, `freezer_target`,
@@ -370,7 +369,7 @@ class FieldTask {
             throw new Exception('Enter at least 1 store or freezer target.');
         }
 
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $params = [
             'st' => $storeTarget,
             'ft' => $freezerTarget,
@@ -412,7 +411,7 @@ class FieldTask {
         }
         try {
             self::ensureTable();
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $st = $pdo->prepare("UPDATE `field_tasks` SET `status` = :s WHERE `id` = :id");
             return $st->execute(['s' => $status, 'id' => $id]);
         } catch (\Throwable $e) {
@@ -427,7 +426,7 @@ class FieldTask {
         }
         try {
             self::ensureTable();
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $st = $pdo->prepare("DELETE FROM `field_tasks` WHERE `id` = :id");
             return $st->execute(['id' => $id]);
         } catch (\Throwable $e) {

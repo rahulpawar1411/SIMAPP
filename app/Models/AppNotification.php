@@ -1,7 +1,7 @@
-<?php
+﻿<?php
 namespace App\Models;
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Services\NotifyService;
 use PDO;
 use Exception;
@@ -21,7 +21,7 @@ class AppNotification {
         if (self::$tableReady) {
             return;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $pdo->exec("
         CREATE TABLE IF NOT EXISTS `app_notifications` (
             `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -62,7 +62,7 @@ class AppNotification {
 
     public static function countPending(?string $type = null): int {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         if ($type) {
             $stmt = $pdo->prepare("SELECT COUNT(*) FROM `app_notifications` WHERE `status` = 'pending' AND `type` = :t");
             $stmt->execute(['t' => $type]);
@@ -83,7 +83,7 @@ class AppNotification {
     /** Any pending AMC notification (same store or move) for this freezer. */
     public static function findPendingKycForFreezer(int $freezerId): ?array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `app_notifications`
             WHERE `freezer_id` = :fid AND `status` = 'pending'
               AND `type` IN (:t1, :t2)
@@ -107,7 +107,7 @@ class AppNotification {
             return null;
         }
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `app_notifications`
             WHERE `freezer_id` = :fid AND `type` = :t AND `status` = 'pending' AND `created_by` = :uid
             ORDER BY `id` DESC LIMIT 1");
@@ -148,7 +148,7 @@ class AppNotification {
      */
     public static function listRecentDecisions(int $limit = 30, array $filters = [], int $offset = 0): array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(100, $limit));
         $offset = max(0, $offset);
         [$filterSql, $filterParams] = self::approvalFilterSql($filters);
@@ -174,7 +174,7 @@ class AppNotification {
 
     public static function countRecentDecisions(array $filters = []): int {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         [$filterSql, $filterParams] = self::approvalFilterSql($filters);
         $stmt = $pdo->prepare("SELECT COUNT(*)
                 FROM `app_notifications` n
@@ -198,7 +198,7 @@ class AppNotification {
             return [];
         }
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(50, $limit));
         $stmt = $pdo->prepare("SELECT n.*,
                        COALESCE(NULLIF(TRIM(n.unique_freezer_id), ''), f.unique_freezer_id) AS unique_freezer_id,
@@ -228,7 +228,7 @@ class AppNotification {
             return [];
         }
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(30, $limit));
         $stmt = $pdo->prepare("SELECT n.*,
                        COALESCE(NULLIF(TRIM(n.unique_freezer_id), ''), f.unique_freezer_id) AS unique_freezer_id,
@@ -267,7 +267,7 @@ class AppNotification {
             return null;
         }
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `app_notifications`
             WHERE `freezer_id` = :fid
               AND `type` = :t
@@ -293,7 +293,7 @@ class AppNotification {
             return null;
         }
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `app_notifications`
             WHERE `freezer_id` = :fid
               AND `type` = :t
@@ -330,7 +330,7 @@ class AppNotification {
         if ($json === false) {
             throw new Exception('Could not encode notification payload.');
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("UPDATE `app_notifications` SET `payload` = :p WHERE `id` = :id");
         $stmt->execute(['p' => $json, 'id' => $id]);
     }
@@ -348,7 +348,7 @@ class AppNotification {
 
     public static function findPendingForFreezer(int $freezerId, string $type): ?array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `app_notifications`
             WHERE `freezer_id` = :fid AND `type` = :t AND `status` = 'pending'
             ORDER BY `id` DESC LIMIT 1");
@@ -359,7 +359,7 @@ class AppNotification {
 
     public static function create(array $data): int {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $payload = $data['payload'] ?? [];
         if (!is_string($payload)) {
             $payload = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -395,7 +395,7 @@ class AppNotification {
 
     public static function findById(int $id): ?array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `app_notifications` WHERE `id` = :id LIMIT 1");
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -405,7 +405,7 @@ class AppNotification {
     /** @return list<array> */
     public static function listAll(int $limit = 100, ?string $status = null): array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(500, $limit));
         if ($status) {
             $stmt = $pdo->prepare("SELECT * FROM `app_notifications` WHERE `status` = :s ORDER BY `id` DESC LIMIT {$limit}");
@@ -422,7 +422,7 @@ class AppNotification {
     public static function expireStalePendingEdits(int $days = 7): int {
         self::ensureTable();
         $days = max(1, min(90, $days));
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT `id` FROM `app_notifications`
             WHERE `type` = :t
               AND `status` = 'pending'
@@ -481,7 +481,7 @@ class AppNotification {
      */
     public static function listPendingApprovals(int $limit = 8, array $filters = [], int $offset = 0): array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(100, $limit));
         $offset = max(0, $offset);
         [$filterSql, $filterParams] = self::approvalFilterSql($filters);
@@ -512,7 +512,7 @@ class AppNotification {
      */
     public static function countPendingApprovals(array $filters = []): int {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         [$filterSql, $filterParams] = self::approvalFilterSql($filters);
 
         $sql = "SELECT COUNT(*)
@@ -532,7 +532,7 @@ class AppNotification {
     /** Technicians who have created edit/AMC approval requests (for filter dropdown). */
     public static function listRequesterTechnicians(): array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT DISTINCT n.created_by AS id,
                       COALESCE(NULLIF(TRIM(n.created_by_name), ''), u.name, CONCAT('User #', n.created_by)) AS name
                FROM `app_notifications` n
@@ -574,7 +574,7 @@ class AppNotification {
                 $name = '';
             }
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         if ($status === self::STATUS_PENDING) {
             $stmt = $pdo->prepare("UPDATE `app_notifications`
                 SET `status` = :st,

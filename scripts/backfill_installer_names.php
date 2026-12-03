@@ -1,11 +1,11 @@
-<?php
+﻿<?php
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Models\Freezer;
 
 Freezer::ensureSimColumns();
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $sql = "UPDATE freezers f
         LEFT JOIN users u ON u.id = f.created_by
         SET f.created_by_name = u.name

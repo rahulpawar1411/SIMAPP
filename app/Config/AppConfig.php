@@ -1,18 +1,28 @@
-<?php
+﻿<?php
 namespace App\Config;
 
+use PDO;
+use PDOException;
+use RuntimeException;
+
+/**
+ * ONE CONFIG FILE — Live pe sirf yahan badlo.
+ * DB credential + app settings + DB connection sab yahi hai.
+ * (Alag Database.php nahi hai — confusion hataya.)
+ */
 class AppConfig {
     public const APP_NAME = 'ReeferON - SIM Freezer & Store Management';
     public const APP_SHORT_NAME = 'ReeferON SIM';
     public const VERSION = '2.1.0';
 
-    // === SINGLE CONFIG — Live pe sirf yahan DB + keys badlo ===
-    // Database connection (live ke liye yahi badlo, Database.php chhuo mat)
+    // === DB CREDENTIAL (live pe yahi badlo) ===
     public const DB_HOST = '127.0.0.1';
     public const DB_PORT = 3306;
     public const DB_NAME = 'freezer_management';
     public const DB_USER = 'root';
     public const DB_PASS = '';
+
+    private static ?PDO $instance = null;
 
     // File Uploads
     public const UPLOAD_DIR = __DIR__ . '/../../uploads';
@@ -130,5 +140,25 @@ class AppConfig {
                 mkdir($d, 0777, true);
             }
         }
+    }
+
+    /** DB connection (pehle Database.php me tha — ab yahi, ek hi file) */
+    public static function getConnection(): PDO {
+        if (self::$instance === null) {
+            $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+                self::DB_HOST, self::DB_PORT, self::DB_NAME);
+            $options = [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => false,
+            ];
+            try {
+                self::$instance = new PDO($dsn, self::DB_USER, self::DB_PASS, $options);
+            } catch (PDOException $e) {
+                error_log("Database connection failure: " . $e->getMessage());
+                throw new RuntimeException("Database connection error. Please ensure MySQL is active.");
+            }
+        }
+        return self::$instance;
     }
 }

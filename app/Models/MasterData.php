@@ -1,19 +1,19 @@
-<?php
+﻿<?php
 namespace App\Models;
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use PDO;
 
 class MasterData {
 
     public static function getFreezerTypes(): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->query("SELECT * FROM `freezer_types` WHERE `is_active` = 1 ORDER BY `code` ASC");
         return $stmt->fetchAll();
     }
 
     public static function getBrands(): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->query("SELECT * FROM `brands` WHERE `is_active` = 1 ORDER BY `name` ASC");
         return $stmt->fetchAll();
     }

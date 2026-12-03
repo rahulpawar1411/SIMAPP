@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Save store GPS / location link from the field form (JSON API).
  */

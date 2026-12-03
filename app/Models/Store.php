@@ -1,7 +1,7 @@
-<?php
+﻿<?php
 namespace App\Models;
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use PDO;
 
 class Store {
@@ -56,7 +56,7 @@ class Store {
     }
 
     public static function create(array $data): int {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $phone = self::normalizePhone((string)($data['phone_number'] ?? ''));
         $aadhar = self::normalizeAadhar((string)($data['aadhar_number'] ?? ''));
         $fssai = self::normalizeFssai((string)($data['fssai_number'] ?? ''));
@@ -116,7 +116,7 @@ class Store {
     }
 
     public static function update(int $id, array $data): bool {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $phone = self::normalizePhone((string)($data['phone_number'] ?? ''));
         $aadhar = self::normalizeAadhar((string)($data['aadhar_number'] ?? ''));
         $fssai = self::normalizeFssai((string)($data['fssai_number'] ?? ''));
@@ -205,7 +205,7 @@ class Store {
 
     /** Update only GPS fields + maps location link (current location save). */
     public static function updateGps(int $id, float $latitude, float $longitude, ?float $accuracy = null, ?string $locationLink = null): bool {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $link = self::resolveLocationLink($locationLink, $latitude, $longitude);
         $stmt = $pdo->prepare(
             "UPDATE `stores` SET
@@ -226,7 +226,7 @@ class Store {
     }
 
     public static function findById(int $id): ?array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `stores` WHERE `id` = :id LIMIT 1");
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch();
@@ -234,7 +234,7 @@ class Store {
     }
 
     public static function findByOutletId(string $outletId): ?array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `stores` WHERE `outlet_id` = :oid LIMIT 1");
         $stmt->execute(['oid' => trim($outletId)]);
         $row = $stmt->fetch();
@@ -242,7 +242,7 @@ class Store {
     }
 
     public static function getAll(?string $search = null, int $limit = 100): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         if ($search) {
             $stmt = $pdo->prepare("SELECT * FROM `stores` 
                 WHERE `store_name` LIKE :q 
@@ -295,7 +295,7 @@ class Store {
         // AMD1-380009
         $prefix = strtoupper($locationCode) . '-' . $pinPart;
 
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT `outlet_id` FROM `stores` WHERE `outlet_id` LIKE :p ORDER BY `id` DESC LIMIT 1");
         $stmt->execute(['p' => $prefix . '-%']);
         $last = $stmt->fetchColumn();

@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Mobile "More" menu — same Access chips as sidebar (includes/header.php).
  * Home → field_home.php · Tasks → tasks.php · My tasks → field_home.php#my-tasks

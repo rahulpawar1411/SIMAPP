@@ -1,8 +1,7 @@
-<?php
+﻿<?php
 namespace App\Models;
 
 use App\Config\AppConfig;
-use App\Config\Database;
 use App\Services\FreezerIdGenerator;
 use App\Services\QRCodeService;
 use App\Services\FileUploadService;
@@ -18,7 +17,7 @@ class Freezer {
         if ($done) {
             return;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $cols = [
             'sim_number' => "ALTER TABLE `freezers` ADD COLUMN `sim_number` VARCHAR(40) NULL",
             'sim_company' => "ALTER TABLE `freezers` ADD COLUMN `sim_company` VARCHAR(50) NULL",
@@ -57,7 +56,7 @@ class Freezer {
     }
 
     public static function create(array $data): int {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
 
         // 1. Verify or generate unique ID (zone → AAA001 / NAA001 / …)
@@ -224,7 +223,7 @@ class Freezer {
     }
 
     public static function update(int $id, array $data): bool {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
         $existing = self::findById($id);
         if (!$existing) {
@@ -347,7 +346,7 @@ class Freezer {
 
     /** Soft-delete so Undo can restore within the toast window. */
     public static function delete(int $id): bool {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
         $freezer = self::findById($id);
         if (!$freezer) {
@@ -366,7 +365,7 @@ class Freezer {
     }
 
     public static function restoreDeleted(int $id): bool {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
         $freezer = self::findById($id, true);
         if (!$freezer || empty($freezer['deleted_at'])) {
@@ -382,7 +381,7 @@ class Freezer {
 
     /** Force-write freezer columns from an undo snapshot (including null images). */
     public static function restoreFreezerSnapshot(int $id, array $data): bool {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
         $sql = "UPDATE `freezers` SET
             `unique_freezer_id` = :unique_freezer_id,
@@ -446,7 +445,7 @@ class Freezer {
 
     /** Force-write store columns from an undo snapshot. */
     public static function restoreStoreSnapshot(int $storeId, array $data): bool {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $sql = "UPDATE `stores` SET
             `outlet_id` = :outlet_id,
             `store_name` = :store_name,
@@ -507,7 +506,7 @@ class Freezer {
     }
 
     public static function findById(int $id, bool $includeDeleted = false): ?array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
         $deletedClause = $includeDeleted ? '' : ' AND ' . self::notDeletedSql('f');
         $sql = "SELECT f.*, 
@@ -542,7 +541,7 @@ class Freezer {
     }
 
     public static function findByUniqueId(string $uniqueId): ?array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
         $stmt = $pdo->prepare(
             "SELECT id FROM `freezers` WHERE `unique_freezer_id` = :uid AND deleted_at IS NULL LIMIT 1"
@@ -748,7 +747,7 @@ class Freezer {
             // Pending alerts start 1 month before hard due date
             $alertExpr = FreezerLifecycle::kycAlertSqlExpr('f', $gapMonths);
             $kycParts = [];
-            $todaySql = Database::getConnection()->quote(date('Y-m-d'));
+            $todaySql = AppConfig::getConnection()->quote(date('Y-m-d'));
             $notFail = "UPPER(TRIM(COALESCE({$lastKycResultExpr}, ''))) <> 'FAIL'";
             $isFail = "UPPER(TRIM(COALESCE({$lastKycResultExpr}, ''))) = 'FAIL'";
             if (in_array('pending', $kycList, true)) {
@@ -769,7 +768,7 @@ class Freezer {
     }
 
     public static function getFiltered(array $filters = [], int $limit = 50, int $offset = 0): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(100, $limit));
         $offset = max(0, $offset);
         [$where, $params] = self::buildListFilters($filters);
@@ -818,7 +817,7 @@ class Freezer {
     }
 
     public static function countFiltered(array $filters = []): int {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         [$where, $params, $needsIotJoin] = self::buildListFilters($filters);
         $whereClause = implode(' AND ', $where);
 
@@ -844,7 +843,7 @@ class Freezer {
      * @param array{zone?:string,city?:string} $filters  empty zone/city = All
      */
     public static function getDashboardStats(array $filters = []): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
 
         $zone = strtoupper(trim((string)($filters['zone'] ?? '')));
@@ -1108,7 +1107,7 @@ class Freezer {
 
     /** Distinct zones that have at least one live freezer. */
     public static function dashboardZones(): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
         $stmt = $pdo->query(
             "SELECT DISTINCT UPPER(TRIM(s.zone)) AS zone
@@ -1128,7 +1127,7 @@ class Freezer {
 
     /** Distinct cities (optionally within a zone) that have live freezers. */
     public static function dashboardCities(?string $zone = null): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         self::ensureSimColumns();
         $zone = strtoupper(trim((string)$zone));
         if ($zone === 'ALL') {
@@ -1157,7 +1156,7 @@ class Freezer {
 
     public static function logAudit(string $action, ?int $entityId, ?string $freezerIdCode, string $details): void {
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $user = \App\Services\AuthService::currentUser();
             $userId = $user['id'] ?? null;
             $userName = $user['name'] ?? 'System';
@@ -1203,7 +1202,7 @@ class Freezer {
         if ($freezerId <= 0) {
             return [];
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(100, $limit));
         $stmt = $pdo->prepare("SELECT * FROM `audit_logs`
             WHERE `entity_type` = 'FREEZER' AND `entity_id` = :eid

@@ -1,7 +1,7 @@
-<?php
+﻿<?php
 namespace App\Models;
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Services\QRCodeService;
 use PDO;
 use Exception;
@@ -21,7 +21,7 @@ class AssetTag {
         if (self::$tableReady) {
             return;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         // DDL can implicitly commit MySQL transactions — never call inside beginTransaction()
         $pdo->exec("
         CREATE TABLE IF NOT EXISTS `asset_tags` (
@@ -89,7 +89,7 @@ class AssetTag {
 
     public static function findByCode(string $code): ?array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `asset_tags` WHERE `tag_code` = :c LIMIT 1");
         $stmt->execute(['c' => strtoupper(trim($code))]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -98,7 +98,7 @@ class AssetTag {
 
     public static function findById(int $id): ?array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `asset_tags` WHERE `id` = :id LIMIT 1");
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -107,7 +107,7 @@ class AssetTag {
 
     public static function findByFreezerId(int $freezerId): ?array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `asset_tags` WHERE `freezer_id` = :fid LIMIT 1");
         $stmt->execute(['fid' => $freezerId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -132,7 +132,7 @@ class AssetTag {
         }
 
         $created = [];
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         // Avoid wrapping in a DB transaction: QR file I/O + MySQL DDL side-effects
         // can end the transaction and cause "There is no active transaction" on rollBack.
         for ($i = 0; $i < $count; $i++) {
@@ -189,7 +189,7 @@ class AssetTag {
         self::assignToFreezer($tag['tag_code'], $freezerId);
 
         // Point freezer QR at the blank-tag URL so scan stays consistent
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $fresh = self::findByCode($tag['tag_code']);
         if ($fresh) {
             $upd = $pdo->prepare("
@@ -220,7 +220,7 @@ class AssetTag {
         if ($tag['status'] === 'assigned' && (int)($tag['freezer_id'] ?? 0) !== $freezerId) {
             throw new Exception("QR tag '{$tagCode}' is already assigned to another freezer.");
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("
             UPDATE `asset_tags`
             SET `status` = 'assigned', `freezer_id` = :fid, `assigned_at` = NOW()
@@ -241,7 +241,7 @@ class AssetTag {
      */
     public static function releaseOrphanAssignedTags(): int {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->query(
             "UPDATE `asset_tags` t
              LEFT JOIN `freezers` f ON f.id = t.freezer_id AND f.deleted_at IS NULL
@@ -289,7 +289,7 @@ class AssetTag {
         self::ensureTable();
         // Orphan cleanup at most once per hour — not on every page load.
         self::maybeReleaseOrphans();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         [$zoneSql, $zoneParams] = self::zoneFilterSql($zone, 't');
 
         $assignedSql = "SELECT COUNT(*) FROM `asset_tags` t
@@ -350,7 +350,7 @@ class AssetTag {
      */
     public static function countTags(string $status = '', string $zone = ''): int {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         [$zoneSql, $zoneParams] = self::zoneFilterSql($zone, 't');
 
         if ($status === 'unused') {
@@ -383,7 +383,7 @@ class AssetTag {
      */
     public static function listTags(string $status = '', int $limit = 100, int $offset = 0, string $zone = ''): array {
         self::ensureTable();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(500, $limit));
         $offset = max(0, $offset);
         Freezer::ensureSimColumns();
@@ -450,7 +450,7 @@ class AssetTag {
         if ($q === '' || strlen($q) < 1) {
             return [];
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         Freezer::ensureSimColumns();
         $limit = max(1, min(25, $limit));
         $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $q) . '%';
@@ -507,7 +507,7 @@ class AssetTag {
         if (!$ids) {
             return [];
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $in = implode(',', array_fill(0, count($ids), '?'));
         $stmt = $pdo->prepare("
             SELECT t.*, f.unique_freezer_id

@@ -1,10 +1,10 @@
-<?php
+﻿<?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
 
     // Keep only Super Admin users; deactivate others first then delete non-super_admin
     $pdo->exec("UPDATE `users` SET `status` = 'inactive' WHERE `role` <> 'super_admin'");

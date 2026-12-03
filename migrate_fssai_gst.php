@@ -1,10 +1,10 @@
-<?php
+﻿<?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
 
     $fssai = $pdo->query("SHOW COLUMNS FROM `stores` LIKE 'fssai_number'")->fetchAll();
     if ($fssai) {

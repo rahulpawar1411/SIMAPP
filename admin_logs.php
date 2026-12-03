@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * System Logs (Super Admin only).
  * Filter by file, level, and search text. Results are paginated.

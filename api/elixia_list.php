@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * JSON: Elixia warehouse device list.
  * GET ?q=&status=all|active|inactive&refresh=1

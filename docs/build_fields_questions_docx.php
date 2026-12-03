@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 $src = __DIR__ . '/ReeferON_Template_Fields_and_IoT_Sensor_Questions.txt';
 $outPath = __DIR__ . '/ReeferON_Template_Fields_and_IoT_Sensor_Questions.docx';
 $text = file_get_contents($src);

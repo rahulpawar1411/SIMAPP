@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Remove DEMO AMC history profile(s) and related store / KYC / tag links.
  * Keeps real profiles (Chandrakant, Sheraton, …).
@@ -7,9 +7,9 @@
  */
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $demoFreezers = $pdo->query("

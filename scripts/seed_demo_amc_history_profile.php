@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * One rich demo profile with Store History + AMC verify history (photos + outlet change).
  *
@@ -7,14 +7,13 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use App\Config\AppConfig;
-use App\Config\Database;
 use App\Models\AssetTag;
 use App\Models\Freezer;
 use App\Models\FreezerLifecycle;
 use App\Models\Store;
 use App\Services\FreezerIdGenerator;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 AppConfig::initUploadDirs();
 AssetTag::ensureTable();

@@ -1,11 +1,11 @@
-<?php
+﻿<?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Models\Store;
 
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
 
     $col = $pdo->query("SHOW COLUMNS FROM `stores` LIKE 'location_link'")->fetchAll();
     if ($col) {

@@ -1,10 +1,10 @@
-<?php
+﻿<?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
 
     $sim = $pdo->query("SHOW COLUMNS FROM `iot_devices` LIKE 'sim_number'")->fetchAll();
     if ($sim) {

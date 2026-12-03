@@ -1,7 +1,6 @@
-<?php
+﻿<?php
 namespace App\Models;
 
-use App\Config\Database;
 use App\Config\AppConfig;
 use PDO;
 
@@ -15,7 +14,7 @@ class User {
         }
         $done = true;
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             // VARCHAR allows custom roles from Access master (not only fixed ENUM)
             $pdo->exec("ALTER TABLE `users` MODIFY COLUMN `role` VARCHAR(32) NOT NULL DEFAULT 'super_admin'");
         } catch (\Throwable $e) {
@@ -32,7 +31,7 @@ class User {
         }
         $done = true;
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $cols = $pdo->query('SHOW COLUMNS FROM `users`')->fetchAll(PDO::FETCH_COLUMN) ?: [];
             if (!in_array('zone', $cols, true)) {
                 $pdo->exec("ALTER TABLE `users` ADD COLUMN `zone` VARCHAR(20) NULL AFTER `phone`");
@@ -54,7 +53,7 @@ class User {
         }
         $done = true;
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $cols = $pdo->query('SHOW COLUMNS FROM `users`')->fetchAll(PDO::FETCH_COLUMN) ?: [];
             if (!in_array('permissions', $cols, true)) {
                 $pdo->exec("ALTER TABLE `users` ADD COLUMN `permissions` TEXT NULL AFTER `city`");
@@ -73,7 +72,7 @@ class User {
         }
         $done = true;
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $cols = $pdo->query('SHOW COLUMNS FROM `users`')->fetchAll(PDO::FETCH_COLUMN) ?: [];
             if (!in_array('permissions_override', $cols, true)) {
                 $pdo->exec(
@@ -452,21 +451,21 @@ class User {
 
     public static function all(): array {
         self::ensureRoleColumn();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->query('SELECT ' . self::selectCols() . ' FROM `users` ORDER BY `id` ASC');
         return $stmt->fetchAll();
     }
 
     public static function countAll(): int {
         self::ensureRoleColumn();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         return (int)$pdo->query('SELECT COUNT(*) FROM `users`')->fetchColumn();
     }
 
     /** @return list<array> */
     public static function listPaged(int $limit = 20, int $offset = 0): array {
         self::ensureRoleColumn();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $limit = max(1, min(100, $limit));
         $offset = max(0, $offset);
         $stmt = $pdo->prepare(
@@ -483,7 +482,7 @@ class User {
 
     public static function findByEmail(string $email): ?array {
         self::ensureAreaColumns();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare('SELECT * FROM `users` WHERE `email` = :email LIMIT 1');
         $stmt->execute(['email' => trim($email)]);
         $row = $stmt->fetch();
@@ -492,7 +491,7 @@ class User {
 
     public static function findById(int $id): ?array {
         self::ensureRoleColumn();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare(
             'SELECT ' . self::selectCols() . ' FROM `users` WHERE `id` = :id LIMIT 1'
         );
@@ -573,7 +572,7 @@ class User {
         $override = array_key_exists('permissions_override', $data)
             ? (!empty($data['permissions_override']) ? 1 : 0)
             : 0;
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         if ($password !== '') {
             $stmt = $pdo->prepare('UPDATE `users` SET
                 `name` = :name, `email` = :email, `password` = :password,
@@ -707,7 +706,7 @@ class User {
 
         self::ensurePermissionsColumn();
         self::ensurePermissionsOverrideColumn();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare(
             'INSERT INTO `users` (`name`, `email`, `password`, `role`, `phone`, `zone`, `city`, `permissions`, `permissions_override`, `status`)
             VALUES (:name, :email, :password, :role, :phone, :zone, :city, :permissions, 0, :status)'
@@ -734,7 +733,7 @@ class User {
         if (!in_array($status, ['active', 'inactive'], true)) {
             return false;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare('UPDATE `users` SET `status` = :status WHERE `id` = :id');
         return $stmt->execute(['status' => $status, 'id' => $id]);
     }
@@ -743,7 +742,7 @@ class User {
         if ($id <= 0) {
             return false;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare('DELETE FROM `users` WHERE `id` = :id');
         return $stmt->execute(['id' => $id]);
     }
@@ -754,7 +753,7 @@ class User {
         if ($id <= 0) {
             return null;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare('SELECT * FROM `users` WHERE `id` = :id LIMIT 1');
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch();
@@ -785,7 +784,7 @@ class User {
             $area = ['zone' => '', 'city' => ''];
         }
 
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare(
             'INSERT INTO `users`
                 (`id`, `name`, `email`, `password`, `role`, `phone`, `zone`, `city`, `status`, `last_login`, `created_at`)
@@ -823,7 +822,7 @@ class User {
             $area = ['zone' => '', 'city' => ''];
         }
 
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $params = [
             'id' => $id,
             'name' => trim((string)($row['name'] ?? '')),

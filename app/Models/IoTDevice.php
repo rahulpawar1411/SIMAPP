@@ -1,13 +1,13 @@
-<?php
+﻿<?php
 namespace App\Models;
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use PDO;
 
 class IoTDevice {
 
     public static function registerDevice(int $freezerId, array $data): int {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
 
         $sql = "INSERT INTO `iot_devices` (
             `freezer_id`, `device_serial`, `imei_or_mac`, `sim_number`, `sim_company`, `device_type`,
@@ -47,7 +47,7 @@ class IoTDevice {
     }
 
     public static function findByFreezerId(int $freezerId): ?array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `iot_devices` WHERE `freezer_id` = :fid LIMIT 1");
         $stmt->execute(['fid' => $freezerId]);
         $row = $stmt->fetch();
@@ -63,7 +63,7 @@ class IoTDevice {
         int $batteryLevel = 98,
         ?string $recordedAt = null
     ): int {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
 
         $targetMin = -24.00;
         $targetMax = -18.00;
@@ -102,7 +102,7 @@ class IoTDevice {
     }
 
     public static function getRecentTelemetry(int $freezerId, int $limit = 20): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `iot_telemetry` WHERE `freezer_id` = :fid ORDER BY `recorded_at` DESC LIMIT :limit");
         $stmt->bindValue(':fid', $freezerId, PDO::PARAM_INT);
         $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
@@ -112,7 +112,7 @@ class IoTDevice {
     }
 
     public static function getLatestTelemetry(int $freezerId): ?array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT * FROM `iot_telemetry` WHERE `freezer_id` = :fid ORDER BY `recorded_at` DESC LIMIT 1");
         $stmt->execute(['fid' => $freezerId]);
         $row = $stmt->fetch();
@@ -123,7 +123,7 @@ class IoTDevice {
      * Seeds realistic 12-hour temperature telemetry for demo & testing.
      */
     public static function seedSampleTelemetry(int $freezerId): void {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $check = $pdo->prepare("SELECT COUNT(*) FROM `iot_telemetry` WHERE `freezer_id` = :fid");
         $check->execute(['fid' => $freezerId]);
         if ($check->fetchColumn() > 0) {

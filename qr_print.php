@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Print one freezer sticker (logo + QR + tag code).
  * Technicians may print only freezers inside their assigned zone/city.

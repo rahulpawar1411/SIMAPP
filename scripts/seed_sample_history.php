@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Seed sample history for DF-RW-SFR550DDU-AMD1-058-0324-AAA004:
  * Installation, AMC same store, AMC new store (move),
@@ -8,14 +8,14 @@
  */
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Models\Freezer;
 use App\Models\FreezerLifecycle;
 use App\Models\AppNotification;
 use App\Models\Store;
 use App\Models\AssetTag;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $ufid = 'DF-RW-SFR550DDU-AMD1-058-0324-AAA004';
 $freezer = Freezer::findByUniqueId($ufid);
 if (!$freezer) {

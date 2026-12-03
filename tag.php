@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Blank / assigned asset-tag landing page.
  * Printed QR always points here: tag.php?t=RO-XXXXXX

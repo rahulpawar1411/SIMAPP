@@ -1,7 +1,6 @@
-<?php
+﻿<?php
 namespace App\Services;
 
-use App\Config\Database;
 use App\Config\AppConfig;
 use App\Models\User;
 use App\Models\RoleAccess;
@@ -23,7 +22,7 @@ class AuthService {
     public static function login(string $email, string $password): array {
         self::startSession();
         User::ensureAreaColumns();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
 
         $stmt = $pdo->prepare("SELECT * FROM `users` WHERE `email` = :email AND `status` = 'active' LIMIT 1");
         $stmt->execute(['email' => trim($email)]);
@@ -473,7 +472,7 @@ class AuthService {
             return false;
         }
 
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $uid = (int)($user['id'] ?? 0);
         $email = strtolower(trim((string)($user['email'] ?? '')));
 

@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Project report — Purpose, Problem, Solution, Features (paragraph style)
  */

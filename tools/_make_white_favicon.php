@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Browser-tab favicon from real logo.png (fitted on navy rounded tile).
  */

@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Remove demo / default transactional data from freezer_management.
  * Keeps: freezer_types, brands, and one Super Admin (admin@reeferon.com) if present.
@@ -7,10 +7,10 @@
  */
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Services\PasswordService;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 echo "Clearing default/demo data...\n";

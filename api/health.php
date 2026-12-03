@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Combined health check — own app + Elixia API in one URL.
  *
@@ -10,7 +10,6 @@
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Config\AppConfig;
-use App\Config\Database;
 use App\Services\ElixiaVtsService;
 
 header('Content-Type: application/json; charset=utf-8');
@@ -40,7 +39,7 @@ if (!$phpOk) {
 // ── Database (own app) ───────────────────────────────
 $dbStart = microtime(true);
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
     $pdo->query('SELECT 1');
     $freezers = (int)$pdo->query('SELECT COUNT(*) FROM freezers WHERE deleted_at IS NULL')->fetchColumn();
     $checks['database'] = [

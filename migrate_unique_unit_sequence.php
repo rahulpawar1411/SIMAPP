@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Fix duplicate unit_sequence values across freezers.
  * Keeps the oldest row per sequence; reassigns a unique 6-char letter+digit mix
@@ -6,12 +6,12 @@
  */
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Services\FreezerIdGenerator;
 use App\Services\QRCodeService;
 
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
     $pdo->beginTransaction();
 
     $rows = $pdo->query(

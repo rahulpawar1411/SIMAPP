@@ -1,10 +1,10 @@
-<?php
+﻿<?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS `freezer_placements` (
         `id` INT AUTO_INCREMENT PRIMARY KEY,

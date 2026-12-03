@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Seed one real store+freezer from GPS Map Camera / Google Maps pin:
  * Chandrakant Farsan Mart, Saki Naka, Mumbai

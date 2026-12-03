@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * App chrome (sidebar + top bar). Menu links gated by AuthService::canFeature().
  *

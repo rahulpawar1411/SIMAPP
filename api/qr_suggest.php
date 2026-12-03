@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * API: suggest blank tags / freezer IDs while typing on the scan page.
  */
@@ -9,7 +9,7 @@ use App\Services\AuthService;
 use App\Services\AppLogger;
 use App\Models\AssetTag;
 use App\Models\Freezer;
-use App\Config\Database;
+use App\Config\AppConfig;
 
 try {
     AuthService::requireLogin();
@@ -34,7 +34,7 @@ try {
     if ($needMore > 0 && !preg_match('/^RO-/i', $q)) {
         try {
             Freezer::ensureSimColumns();
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], strtoupper($q)) . '%';
             $stmt = $pdo->prepare(
                 "SELECT f.unique_freezer_id, f.freezer_type, s.store_name

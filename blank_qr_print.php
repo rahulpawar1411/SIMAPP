@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Print blank asset tags (logo + QR only).
  * A4 portrait, 4 stickers per page (2×2).

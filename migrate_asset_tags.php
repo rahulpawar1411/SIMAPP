@@ -1,13 +1,13 @@
-<?php
+﻿<?php
 /**
  * Creates asset_tags table for blank QR-first workflow.
  * Run once: php migrate_asset_tags.php  (or open in browser while logged into MySQL).
  */
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 
 $pdo->exec("
 CREATE TABLE IF NOT EXISTS `asset_tags` (

@@ -1,9 +1,8 @@
-<?php
+﻿<?php
 // Seed realistic demo stores, freezers, sample images, QR codes, and IoT telemetry
 
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
 use App\Config\AppConfig;
 use App\Models\Store;
 use App\Models\Freezer;

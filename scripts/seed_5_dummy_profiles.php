@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Insert 5 dummy store + freezer profiles for demo / UI testing.
  * Safe to re-run: skips rows whose Unique Freezer ID already exists.
@@ -7,14 +7,14 @@
  */
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use App\Models\Store;
 use App\Models\Freezer;
 use App\Models\FreezerLifecycle;
 use App\Models\AssetTag;
 use App\Services\FreezerIdGenerator;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $adminId = null;

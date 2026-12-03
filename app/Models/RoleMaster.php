@@ -1,8 +1,7 @@
-<?php
+﻿<?php
 namespace App\Models;
 
 use App\Config\AppConfig;
-use App\Config\Database;
 use PDO;
 
 /**
@@ -24,7 +23,7 @@ class RoleMaster {
         if (self::$ensured) {
             return;
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $pdo->exec(
             "CREATE TABLE IF NOT EXISTS `roles` (
                 `code` VARCHAR(32) NOT NULL,
@@ -46,7 +45,7 @@ class RoleMaster {
             [AppConfig::ROLE_TECHNICIAN, 'Technician', 1, 20],
             [AppConfig::ROLE_VIEWER, 'Viewer', 1, 30],
         ];
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare(
             'INSERT IGNORE INTO `roles` (`code`, `name`, `is_system`, `sort_order`)
              VALUES (:c, :n, :s, :o)'
@@ -60,7 +59,7 @@ class RoleMaster {
     public static function getUserRoles(): array {
         self::ensureTable();
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $rows = $pdo->query(
                 'SELECT `code`, `name`, `is_system` FROM `roles` ORDER BY `sort_order` ASC, `name` ASC'
             )->fetchAll(PDO::FETCH_ASSOC) ?: [];
@@ -157,7 +156,7 @@ class RoleMaster {
         }
 
         $code = self::slugify($name);
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $base = $code;
         $n = 2;
         while (true) {
@@ -203,7 +202,7 @@ class RoleMaster {
         if (self::isSystem($code) || !self::isAllowed($code)) {
             return ['success' => false, 'error' => 'System roles cannot be deleted.'];
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $cnt = $pdo->prepare('SELECT COUNT(*) FROM `users` WHERE `role` = :r');
         $cnt->execute(['r' => $code]);
         if ((int)$cnt->fetchColumn() > 0) {

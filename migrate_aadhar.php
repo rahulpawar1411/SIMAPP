@@ -1,10 +1,10 @@
-<?php
+﻿<?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-use App\Config\Database;
+use App\Config\AppConfig;
 
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
     $cols = $pdo->query("SHOW COLUMNS FROM `stores` LIKE 'aadhar_number'")->fetchAll();
     if ($cols) {
         echo "aadhar_number already exists.\n";

@@ -1,11 +1,10 @@
-<?php
+﻿<?php
 /**
  * Live freezer tracking — Elixia list + click-through device details.
  */
 require_once __DIR__ . '/vendor/autoload.php';
 
 use App\Config\AppConfig;
-use App\Config\Database;
 use App\Services\AuthService;
 use App\Services\ElixiaVtsService;
 
@@ -126,7 +125,7 @@ $idleLabel = static function ($v): string {
 
 $localByNorm = [];
 try {
-    $pdo = Database::getConnection();
+    $pdo = AppConfig::getConnection();
     $rows = $pdo->query(
         "SELECT f.id, f.unique_freezer_id, s.store_name, s.outlet_id, s.city, s.zone
          FROM freezers f

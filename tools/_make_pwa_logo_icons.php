@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * PWA / install icons from real logo.png (navy rounded tile + logo).
  */

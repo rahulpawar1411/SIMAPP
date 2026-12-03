@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 namespace App\Services;
 
 use App\Config\AppConfig;
@@ -627,7 +627,7 @@ class ImportExportService {
      * @return list<array<string, scalar|null>>
      */
     public static function buildExportRows(array $filters = [], int $limit = 3000): array {
-        $pdo = \App\Config\Database::getConnection();
+        $pdo = \App\Config\AppConfig::getConnection();
         $gap = (int)\App\Models\FreezerLifecycle::KYC_GAP_MONTHS;
         if ($gap < 1) {
             $gap = 12;

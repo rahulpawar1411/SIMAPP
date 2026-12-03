@@ -1,7 +1,7 @@
-<?php
+﻿<?php
 namespace App\Models;
 
-use App\Config\Database;
+use App\Config\AppConfig;
 use Exception;
 use PDO;
 
@@ -25,7 +25,7 @@ class FreezerLifecycle {
         }
         $done = true;
         try {
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $col = $pdo->query("SHOW COLUMNS FROM `kyc_verifications` LIKE 'verified_at'")->fetch(PDO::FETCH_ASSOC);
             $type = strtolower((string)($col['Type'] ?? ''));
             if ($type !== '' && strpos($type, 'datetime') === false && strpos($type, 'timestamp') === false) {
@@ -121,7 +121,7 @@ class FreezerLifecycle {
     }
 
     public static function openPlacement(int $freezerId, int $storeId, string $startedAt, ?int $createdBy, string $reason = 'Initial placement', ?string $notes = null): int {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("INSERT INTO `freezer_placements`
             (`freezer_id`, `store_id`, `started_at`, `ended_at`, `transfer_reason`, `notes`, `created_by`)
             VALUES (:fid, :sid, :start, NULL, :reason, :notes, :by)");
@@ -137,7 +137,7 @@ class FreezerLifecycle {
     }
 
     public static function ensureOpenPlacement(array $freezer): void {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT `id` FROM `freezer_placements`
             WHERE `freezer_id` = :fid AND `ended_at` IS NULL LIMIT 1");
         $stmt->execute(['fid' => (int)$freezer['id']]);
@@ -215,7 +215,7 @@ class FreezerLifecycle {
      * Move freezer to another store. Unique Freezer ID does not change.
      */
     public static function transfer(int $freezerId, int $newStoreId, string $reason, ?string $notes, ?int $userId, ?string $transferDate = null): void {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $freezer = Freezer::findById($freezerId);
         if (!$freezer) {
             throw new Exception('Freezer not found.');
@@ -272,7 +272,7 @@ class FreezerLifecycle {
     }
 
     public static function placementHistory(int $freezerId): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT p.*,
                 s.store_name, s.outlet_id, s.city, s.state, s.pincode, s.address, s.zone,
                 s.contact_person, s.phone_number, s.email AS store_email, s.customer_name
@@ -313,7 +313,7 @@ class FreezerLifecycle {
             $result = 'PASS';
         }
 
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $storeId = (int)$freezer['store_id'];
 
         // One AMC per store every cycle; allow save from 1 month before due (alert window)
@@ -381,7 +381,7 @@ class FreezerLifecycle {
         if ($kycId <= 0) {
             return ['success' => false, 'error' => 'Invalid AMC id.'];
         }
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT k.*, f.unique_freezer_id
             FROM `kyc_verifications` k
             LEFT JOIN `freezers` f ON f.id = k.freezer_id
@@ -409,7 +409,7 @@ class FreezerLifecycle {
     }
 
     public static function kycHistory(int $freezerId, int $limit = 50): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $stmt = $pdo->prepare("SELECT k.*,
                 s.store_name, s.outlet_id, s.city, s.state, s.pincode, s.address, s.zone,
                 s.contact_person, s.phone_number, s.email AS store_email,
@@ -670,7 +670,7 @@ class FreezerLifecycle {
         // 4) Rejected AMC requests (no profile AMC record — from notifications)
         try {
             AppNotification::ensureTable();
-            $pdo = Database::getConnection();
+            $pdo = AppConfig::getConnection();
             $rej = $pdo->prepare("SELECT * FROM `app_notifications`
                 WHERE `freezer_id` = :fid
                   AND `status` = 'rejected'
@@ -1047,7 +1047,7 @@ class FreezerLifecycle {
 
     public static function kycStatusForFreezer(int $freezerId): array {
         $cycle = self::currentCycle();
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $freezer = Freezer::findById($freezerId);
         $storeId = $freezer ? (int)$freezer['store_id'] : 0;
 
@@ -1141,7 +1141,7 @@ class FreezerLifecycle {
      * @param array{zone?:string,city?:string} $filters
      */
     public static function technicianWorkQueue(int $userId, int $dueLimit = 10, array $filters = []): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         Freezer::ensureSimColumns();
         $userId = max(0, $userId);
         $dueLimit = max(1, min(30, $dueLimit));
@@ -1260,7 +1260,7 @@ class FreezerLifecycle {
      * }>
      */
     public static function kycDueForMap(int $limit = 200, array $filters = []): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         Freezer::ensureSimColumns();
         $limit = max(1, min(500, $limit));
         $gap = self::KYC_GAP_MONTHS;
@@ -1360,7 +1360,7 @@ class FreezerLifecycle {
      * @return array{done:int,pending:int,pending_list:array,cutoff:string,gap_months:int,alert_lead_months:int}
      */
     public static function dashboardKycStats(int $pendingLimit = 5, array $filters = []): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
         $gap = self::KYC_GAP_MONTHS;
         $lead = self::KYC_ALERT_LEAD_MONTHS;
         $dueExpr = self::kycDueSqlExpr('f', $gap);
@@ -1457,7 +1457,7 @@ class FreezerLifecycle {
         string $location = 'all',
         string $resultFilter = 'all'
     ): array {
-        $pdo = Database::getConnection();
+        $pdo = AppConfig::getConnection();
 
         $fromDate = trim((string)$from);
         $toDate = trim((string)$to);

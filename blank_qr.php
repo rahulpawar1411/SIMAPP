@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Blank QR / Tag inventory (zone-wise RO-{ZONE}-###### tags).
  *

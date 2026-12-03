@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Sign-in page (English UI).
  * After login, each role goes to its home screen.

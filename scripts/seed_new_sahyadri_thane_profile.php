@@ -7,12 +7,11 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use App\Config\AppConfig;
-use App\Config\Database;
 use App\Models\Freezer;
 use App\Models\Store;
 use App\Models\MasterData;
 
-$pdo = Database::getConnection();
+$pdo = AppConfig::getConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 AppConfig::initUploadDirs();
 Freezer::ensureSimColumns();
