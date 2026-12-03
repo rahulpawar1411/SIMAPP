@@ -8,11 +8,7 @@ use RuntimeException;
 class Database {
     private static ?PDO $instance = null;
 
-    private const HOST = '127.0.0.1';
-    private const PORT = 3306;
-    private const DBNAME = 'freezer_management';
-    private const USER = 'root';
-    private const PASS = '';
+    // Single source: AppConfig — live pe credentials wahan badlo
 
     private function __construct() {}
     private function __clone() {}
@@ -20,9 +16,9 @@ class Database {
     public static function getConnection(): PDO {
         if (self::$instance === null) {
             $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-                self::HOST,
-                self::PORT,
-                self::DBNAME
+                AppConfig::DB_HOST,
+                AppConfig::DB_PORT,
+                AppConfig::DB_NAME
             );
 
             $options = [
@@ -32,7 +28,7 @@ class Database {
             ];
 
             try {
-                self::$instance = new PDO($dsn, self::USER, self::PASS, $options);
+                self::$instance = new PDO($dsn, AppConfig::DB_USER, AppConfig::DB_PASS, $options);
             } catch (PDOException $e) {
                 error_log("Database connection failure: " . $e->getMessage());
                 if (class_exists(\App\Services\AppLogger::class)) {

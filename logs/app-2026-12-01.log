@@ -1,0 +1,1 @@
+{"ts":"2026-12-01 07:37:34","level":"INFO","event":"auth.login","message":"Login success (JWT + bcrypt)","user_id":12,"user":"admin@reeferon.com","role":"super_admin","ip":"::1","method":"POST","uri":"/DF%20application/login.php?redirect=%2FDF%2520application%2F","context":{"user_id":12,"email":"admin@reeferon.com","role":"super_admin","zone":"","city":""}}

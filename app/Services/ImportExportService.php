@@ -56,15 +56,13 @@ class ImportExportService {
             'fssai_number',
             'gst_number',
             'store_status',
-            // Full names; maps to codes (Deep Freezer→DF, Rockwell→RW). Unique ID + QR auto.
-            'freezer_type',
-            'company',
+            // freezer_type + company always same for all (Deep Freezer / Rockwell) — not in template
             'model_number',
             'installation_date',
             'capacity_litres',
             'freezer_condition',
             'status',
-            // SIM ICCID always in template (required); company always Airtel (not a column)
+            // SIM ICCID always in template (required); SIM company always Airtel (not a column)
             'sim_number',
             // IoT device (optional — blank = no device; next phase)
             'iot_serial',
@@ -97,20 +95,18 @@ class ImportExportService {
             'fssai_number' => '',
             'gst_number' => '',
             'store_status' => 'Active',
-            'freezer_type' => 'Deep Freezer',
-            'company' => 'Rockwell',
             'model_number' => 'SFR550DDU',
             'installation_date' => date('Y-m-d'),
             'capacity_litres' => '550',
             'freezer_condition' => 'WORKING CONDITION',
             'status' => 'Active',
-            'sim_number' => '89919225034008649389', // ICCID digits required; company always Airtel
+            'sim_number' => '89919225034008649389', // ICCID digits required; SIM company always Airtel
             'iot_serial' => 'RF-IOT-99210',
             'iot_imei' => '864201048291048',
             'iot_type' => 'Temperature & GPS',
             'iot_owner' => 'ReeferON Own Device',
             'iot_model' => 'RF-T100',
-            'notes' => 'phone + sim_number required · Airtel fixed · IDs/QR auto · photos later in app',
+            'notes' => 'phone + sim_number required · type/brand/SIM co fixed · IDs/QR auto · photos later',
         ];
 
         $rows = [];
@@ -244,8 +240,6 @@ class ImportExportService {
             'address',
             'location_link',
             'phone_number',
-            'freezer_type',
-            'company',
             'model_number',
             'installation_date',
             'sim_number', // ICCID digits (SIM company always Airtel)
@@ -865,14 +859,12 @@ class ImportExportService {
         $address = $row['address'] ?? '';
         $city = $row['city'] ?? '';
         $pincode = preg_replace('/\D/', '', $row['pincode'] ?? '');
-        $freezerTypeRaw = trim($row['freezer_type'] ?? '');
-        $companyRaw = trim($row['company'] ?? ($row['company_code'] ?? ($row['brand'] ?? '')));
         $modelNumber = trim($row['model_number'] ?? '');
         $leftName = trim((string)($row['image_left_side'] ?? ''));
         $locationCode = MasterData::resolveLocationCodeForCity($city, $row['location_code'] ?? '');
 
         // Every import row creates store profile + freezer + QR.
-        // Missing freezer fields → defaults (Deep Freezer / Rockwell / SFR550DDU).
+        // freezer_type + company always same for all (Deep Freezer / Rockwell).
         if ($storeName === '' || $address === '' || $city === '') {
             throw new Exception('store_name, address and city are required.');
         }
@@ -888,24 +880,12 @@ class ImportExportService {
         }
         $row['phone_number'] = $phoneDigits;
 
-        if ($freezerTypeRaw === '') {
-            $freezerTypeRaw = 'Deep Freezer';
-        }
-        if ($companyRaw === '') {
-            $companyRaw = 'Rockwell';
-        }
         if ($modelNumber === '') {
             $modelNumber = 'SFR550DDU';
         }
 
-        $freezerType = MasterData::resolveFreezerTypeCode($freezerTypeRaw);
-        $companyCode = MasterData::resolveBrandCode($companyRaw);
-        if (!$freezerType) {
-            throw new Exception("Unknown freezer_type '{$freezerTypeRaw}'. Use full name e.g. Deep Freezer.");
-        }
-        if (!$companyCode) {
-            throw new Exception("Unknown company '{$companyRaw}'. Use full name e.g. Rockwell.");
-        }
+        $freezerType = MasterData::resolveFreezerTypeCode('Deep Freezer') ?: 'DF';
+        $companyCode = MasterData::resolveBrandCode('Rockwell') ?: 'RW';
 
         $installDate = trim($row['installation_date'] ?? '');
         if ($installDate === '') {

@@ -6,6 +6,14 @@ class AppConfig {
     public const APP_SHORT_NAME = 'ReeferON SIM';
     public const VERSION = '2.1.0';
 
+    // === SINGLE CONFIG — Live pe sirf yahan DB + keys badlo ===
+    // Database connection (live ke liye yahi badlo, Database.php chhuo mat)
+    public const DB_HOST = '127.0.0.1';
+    public const DB_PORT = 3306;
+    public const DB_NAME = 'freezer_management';
+    public const DB_USER = 'root';
+    public const DB_PASS = '';
+
     // File Uploads
     public const UPLOAD_DIR = __DIR__ . '/../../uploads';
     public const UPLOAD_FREEZERS = self::UPLOAD_DIR . '/freezers';
