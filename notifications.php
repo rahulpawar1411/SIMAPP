@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Approvals removed — redirect old bookmarks.
  */

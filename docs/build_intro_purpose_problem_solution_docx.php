@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Word brief: Introduction · Purpose · Problem · Solution · Features · Store Profile
  * + 6 application sections (data each area holds). No repeated bullets across sections.

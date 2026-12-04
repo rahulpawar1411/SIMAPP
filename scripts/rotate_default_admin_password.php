@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Set accounts still on ReeferON@2026 back to AppConfig::DEFAULT_ADMIN_PASSWORD (Admin@123).
  */

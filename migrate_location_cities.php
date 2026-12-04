@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Create + seed location_cities (GPS + city location/tag codes).
  * Run once: php migrate_location_cities.php

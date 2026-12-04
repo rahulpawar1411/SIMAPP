@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * One rich demo profile with Store History + AMC verify history (photos + outlet change).
  *

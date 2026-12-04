@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 // Database Installer and Migrator for Freezer / Store Profile Management System
 
 require_once __DIR__ . '/vendor/autoload.php';

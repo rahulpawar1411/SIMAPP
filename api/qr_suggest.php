@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * API: suggest blank tags / freezer IDs while typing on the scan page.
  */

@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * JSON: Elixia live row for one Unique Freezer ID.
  * GET ?unique_id=DF-...&refresh=1

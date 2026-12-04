@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Creates asset_tags table for blank QR-first workflow.
  * Run once: php migrate_asset_tags.php  (or open in browser while logged into MySQL).

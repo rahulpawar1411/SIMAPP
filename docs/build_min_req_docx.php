@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * One-shot builder: ReeferON Hub minimum data requirements (.docx)
  */

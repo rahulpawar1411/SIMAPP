@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Remove DEMO AMC history profile(s) and related store / KYC / tag links.
  * Keeps real profiles (Chandrakant, Sheraton, …).

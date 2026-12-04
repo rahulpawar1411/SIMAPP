@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Remove demo / default transactional data from freezer_management.
  * Keeps: freezer_types, brands, and one Super Admin (admin@reeferon.com) if present.

@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Live freezer tracking — Elixia list + click-through device details.
  */

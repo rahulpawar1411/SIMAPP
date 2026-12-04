@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Legacy AMC entry — redirects to the same store-registration form in AMC mode.
  */

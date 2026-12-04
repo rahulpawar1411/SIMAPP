@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Tasks (admin) — assign / edit store-profile + freezer-SIM targets per technician.
  *

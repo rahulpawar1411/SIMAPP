@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * API: build / check Unique Freezer ID candidates (live preview on forms).
  */

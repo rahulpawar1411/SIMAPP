@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Standalone transfer page removed with AMC/KYC.
  * Keep old bookmarks working.

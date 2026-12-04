@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Combined health check — own app + Elixia API in one URL.
  *

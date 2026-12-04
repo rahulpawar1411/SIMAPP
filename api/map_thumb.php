@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Proxy + pin: OpenStreetMap tile thumbnail for GPS stamp (avoids browser CORS).
  */

@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 // API Endpoint: IoT Temperature & Status Telemetry Monitor & Ingestion
 
 header('Content-Type: application/json');

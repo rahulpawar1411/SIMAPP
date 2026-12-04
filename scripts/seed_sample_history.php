@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Seed sample history for DF-RW-SFR550DDU-AMD1-058-0324-AAA004:
  * Installation, AMC same store, AMC new store (move),

@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Access master — roles (system + custom), role defaults, optional per-user extra access.
  *

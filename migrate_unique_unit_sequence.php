@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Fix duplicate unit_sequence values across freezers.
  * Keeps the oldest row per sequence; reassigns a unique 6-char letter+digit mix

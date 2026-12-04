@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * One-shot: seed 2 pending AMC notifications for Notifications menu testing.
  * Run: php scripts/seed_sample_notifications.php

@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Bulk hub stickers — same style as blank QR / profile reprint:
  * Logo + QR + tag code only, 4 per A4.

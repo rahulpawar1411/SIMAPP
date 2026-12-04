@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Seed: Sheraton Traders, Khar West — store front + freezer full photos
  */

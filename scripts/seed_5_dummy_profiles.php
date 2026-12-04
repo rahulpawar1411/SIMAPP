@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Insert 5 dummy store + freezer profiles for demo / UI testing.
  * Safe to re-run: skips rows whose Unique Freezer ID already exists.

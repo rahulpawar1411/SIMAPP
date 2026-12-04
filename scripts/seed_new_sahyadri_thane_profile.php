@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Add New Sahyadri Chemist (Thane) store profile with GPS + store-front photo.
  *

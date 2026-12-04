@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Manage Users (Super Admin only).
  * - Create / update accounts

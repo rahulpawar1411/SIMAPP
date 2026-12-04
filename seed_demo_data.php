@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 // Seed realistic demo stores, freezers, sample images, QR codes, and IoT telemetry
 
 require_once __DIR__ . '/vendor/autoload.php';

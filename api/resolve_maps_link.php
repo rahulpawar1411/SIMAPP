@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Resolve a pasted Google Maps / share link (or plain lat,lng) into coordinates.
  */
